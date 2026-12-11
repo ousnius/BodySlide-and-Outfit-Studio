@@ -10,6 +10,7 @@ See the included LICENSE file
 #include <algorithm>
 #include <array>
 #include <map>
+#include <limits>
 
 using namespace nifly;
 
@@ -1151,6 +1152,26 @@ TB_XForm::TB_XForm() {
 
 TB_XForm::~TB_XForm() {}
 
+bool TB_XForm::ConfigureIndividualOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins, int selected, float centerX) {
+    // A lone pivot is also the gizmo center. Reflect it about model X=0 instead.
+    // Multiple active pivots retain their shared mirror plane.
+    useInfluenceOrigins = true;
+    influenceOrigins.clear();
+    int active = -1;
+    for (size_t i = 0; i < origins.size(); i++) {
+        if (!(origins[i].radius > EPSILON))
+            continue;
+        if (selected == static_cast<int>(i))
+            active = static_cast<int>(influenceOrigins.size());
+        influenceOrigins.push_back(origins[i]);
+    }
+    if (influenceOrigins.empty())
+        return false;
+    mirrorPlaneX = influenceOrigins.size() == 1 ? 0.0f : centerX;
+    mirrorFromRight = active >= 0 && influenceOrigins[active].position.x > mirrorPlaneX;
+    return true;
+}
+
 void TB_XForm::GetWorkingPlane(Vector3& outPlaneNormal, float& outPlaneDist) {
 	outPlaneNormal = pick.normal;
 	outPlaneDist = pick.origin.dot(pick.normal);
@@ -1194,29 +1215,34 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 	auto& startState = uss.pointStartState;
 	auto& endState = uss.pointEndState;
 
+    if (aligned)
+        dv = activeFrame.ToLocal(dv);
+    const bool modelSpace = aligned || useInfluenceOrigins;
+
 	// Project dv onto movement axis (which is stored in pick.view)
 	dv.x *= pick.view.x;
 	dv.y *= pick.view.y;
 	dv.z *= pick.view.z;
 
-	Vector3 center = m->TransformPosModelToMesh(pick.center);
+    // Individual-origin deltas are evaluated in model space around each anchor.
+    const Vector3 center = modelSpace ? Vector3() : m->TransformPosModelToMesh(pick.center);
 
 	Matrix4 xform;
 	if (xformType == 0) {
-		xform.Translate(m->TransformDiffModelToMesh(dv) * strength);
+        xform.Translate((modelSpace ? dv : m->TransformDiffModelToMesh(dv)) * strength);
 	}
 	else if (xformType == 1) {
 		xform.PushTranslate(center);
 
-		Vector3 a = pick.origin - center;
-		Vector3 b = pickInfo.origin - center;
+        Vector3 a = pick.origin - (modelSpace ? pick.center : center);
+        Vector3 b = pickInfo.origin - (modelSpace ? pick.center : center);
 		Vector3 dir = a.cross(b);
 		float sign = dir.dot(pick.normal);
-		float angle = a.angle(pickInfo.origin - center);
+        float angle = a.angle(b);
 		if (sign < 0)
 			angle = -angle;
 
-		xform.PushRotate(angle, pick.normal);
+        xform.PushRotate(angle, aligned ? activeFrame.ToLocal(pick.normal) : pick.normal);
 		xform.PushTranslate(center * -1.0f);
 	}
 	else if (xformType == 2) {
@@ -1236,11 +1262,11 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 	else if (xformType == 3) {
 		xform.PushTranslate(center);
 
-		Vector3 a = m->TransformPosModelToMesh(pick.origin) - center;
-		Vector3 b = m->TransformPosModelToMesh(pickInfo.origin) - center;
-		Vector3 dist = a + b;
+        Vector3 a = modelSpace ? pick.origin - pick.center : m->TransformPosModelToMesh(pick.origin) - center;
+        Vector3 b = modelSpace ? pickInfo.origin - pick.center : m->TransformPosModelToMesh(pickInfo.origin) - center;
+        Vector3 dist = b - a;
 
-		float scale = (dist.x + dist.y) / 2.0f;
+        float scale = aligned ? dist.dot(pick.view) : (dist.x + dist.y) / 2.0f;
 		scale = fabs(1.0f + scale / 10.0f);
 		if (scale > EPSILON)
 			xform.PushScale(scale, scale, scale);
@@ -1248,22 +1274,144 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 		xform.PushTranslate(center * -1.0f);
 	}
 
-	Vector3 vs;
-	Vector3 ve;
-	Vector3 vf;
-
 	TweakBrushMeshCache* meshCache = &cache[m];
-	for (int p = 0; p < meshCache->nCachedPoints; p++) {
-		vs = startState[p];
-		ve = xform * vs;
-		ve -= vs;
+    auto reflectX = [this](Vector3 point) {
+        point.x = 2.0f * mirrorPlaneX - point.x;
+        return point;
+    };
 
-		if (m->mask)
-			ve = ve * (1.0f - m->mask[p]);
+    if (useInfluenceOrigins) {
+        // Resolve handedness once per origin. A reflected copy is useful when
+        // only one side has anchors; explicit opposite anchors own their radii.
+        bool hasLeft = false, hasRight = false;
+        for (const auto& origin : influenceOrigins) {
+            if (origin.radius <= EPSILON)
+                continue;
+            hasLeft |= origin.position.x < mirrorPlaneX - EPSILON;
+            hasRight |= origin.position.x > mirrorPlaneX + EPSILON;
+        }
+        struct Region {
+            Vector3 center;
+            float radius;
+            bool mirrored;
+            GizmoFrame frame;
+        };
+        std::vector<Region> regions;
+        for (const auto& origin : influenceOrigins) {
+            if (origin.radius <= EPSILON)
+                continue;
+            const bool left = origin.position.x < mirrorPlaneX - EPSILON;
+            const bool right = origin.position.x > mirrorPlaneX + EPSILON;
+            regions.push_back({origin.position, origin.radius, bMirror && (mirrorFromRight ? hasRight && left : hasLeft && right), origin.frame});
+            if (bMirror && ((left && !hasRight) || (right && !hasLeft))) {
+                GizmoFrame reflected = origin.frame;
+                reflected.x.y *= -1; reflected.x.z *= -1;
+                reflected.y.x *= -1; reflected.z.x *= -1;
+                regions.push_back({reflectX(origin.position), origin.radius, true, reflected});
+            }
+        }
+        for (int p = 0; p < meshCache->nCachedPoints; ++p) {
+            const Vector3 start = startState[p];
+            const Vector3 model = m->TransformPosMeshToModel(start);
+            const Region* nearest = nullptr;
+            float bestDistance = std::numeric_limits<float>::infinity();
+            for (const auto& region : regions) {
+                const float distance = model.DistanceTo(region.center);
+                if (distance <= region.radius && distance < bestDistance) {
+                    nearest = &region;
+                    bestDistance = distance;
+                }
+            }
+            Vector3 end = start;
+            if (nearest) {
+                Vector3 offset = model - nearest->center;
+                if (aligned)
+                    offset = nearest->frame.ToLocal(offset);
+                if (nearest->mirrored)
+                    offset.x = -offset.x;
+                Vector3 transformed = xform * offset;
+                if (nearest->mirrored)
+                    transformed.x = -transformed.x;
+                if (aligned)
+                    transformed = nearest->frame.ToModel(transformed);
+                const Vector3 target = nearest->center + transformed;
+                const float weight = m->mask ? 1.0f - m->mask[p] : 1.0f;
+                end += m->TransformDiffModelToMesh(target - model) * weight;
+            }
+            endState[p] = m->verts[p] = end;
+        }
+    }
+    else if (aligned) {
+        auto apply = [&](const Vector3& point) {
+            return pick.center + activeFrame.ToModel(xform * activeFrame.ToLocal(point - pick.center));
+        };
+        for (int p = 0; p < meshCache->nCachedPoints; ++p) {
+            const Vector3 start = startState[p];
+            const Vector3 model = m->TransformPosMeshToModel(start);
+            Vector3 target = apply(model);
+            if (bMirror) {
+                const float side = model.x - mirrorPlaneX;
+                const Vector3 reflected = reflectX(apply(reflectX(model)));
+                if (fabs(side) <= EPSILON)
+                    target = (target + reflected) * 0.5f;
+                else if ((side < 0) != (pick.origin.x < mirrorPlaneX))
+                    target = reflected;
+            }
+            const float weight = m->mask ? 1.0f - m->mask[p] : 1.0f;
+            endState[p] = m->verts[p] = start + m->TransformDiffModelToMesh(target - model) * weight;
+        }
+    }
+    else if (!bMirror) {
+        // Preserve the existing non-mirrored transform path exactly.
+        for (int p = 0; p < meshCache->nCachedPoints; p++) {
+            Vector3 vs = startState[p];
+            Vector3 ve = xform * vs;
+            ve -= vs;
 
-		vf = vs + ve;
+            if (m->mask)
+                ve = ve * (1.0f - m->mask[p]);
 
-		endState[p] = m->verts[p] = (vf);
+            endState[p] = m->verts[p] = vs + ve;
+        }
+    }
+    else {
+        // The anchor centroid identifies the side being edited.  When the
+        // pivot lies on the symmetry plane, use the initial gizmo pick side.
+        float sourceSide = pick.center.x - mirrorPlaneX;
+        if (fabs(sourceSide) <= EPSILON)
+            sourceSide = pick.origin.x - mirrorPlaneX;
+        sourceSide = sourceSide < 0.0f ? -1.0f : 1.0f;
+
+        for (int p = 0; p < meshCache->nCachedPoints; p++) {
+            const Vector3 startMesh = startState[p];
+            const Vector3 startModel = m->TransformPosMeshToModel(startMesh);
+
+            const Vector3 directModel = m->TransformPosMeshToModel(xform * startMesh);
+
+            const Vector3 mirroredStartModel = reflectX(startModel);
+            const Vector3 mirroredStartMesh = m->TransformPosModelToMesh(mirroredStartModel);
+            const Vector3 mirroredEndMesh = xform * mirroredStartMesh;
+            const Vector3 mirroredEndModel = reflectX(m->TransformPosMeshToModel(mirroredEndMesh));
+
+            Vector3 transformedModel;
+            if (fabs(startModel.x - mirrorPlaneX) <= EPSILON) {
+                // Keep vertices on the symmetry plane on that plane.
+                transformedModel = (directModel + mirroredEndModel) * 0.5f;
+            }
+            else if ((startModel.x - mirrorPlaneX) * sourceSide > 0.0f) {
+                transformedModel = directModel;
+            }
+            else {
+                transformedModel = mirroredEndModel;
+            }
+
+            Vector3 deltaModel = transformedModel - startModel;
+            if (m->mask)
+                deltaModel = deltaModel * (1.0f - m->mask[p]);
+
+            const Vector3 endMesh = m->TransformPosModelToMesh(startModel + deltaModel);
+            endState[p] = m->verts[p] = endMesh;
+        }
 	}
 
 	m->QueueUpdate(Mesh::UpdateType::Position);

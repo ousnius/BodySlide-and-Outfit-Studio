@@ -327,7 +327,7 @@ void OutfitStudioFrame::OnImportFBX(wxCommandEvent& WXUNUSED(event)) {
 	wxLogMessage("Imported shape(s) from FBX.");
 	glView->Render();
 #else
-	wxMessageBox(_("FBX is only supported in 64-bit builds of Outfit Studio. Start the 64-bit Outfit Studio executable instead."), _("Info"), wxICON_INFORMATION);
+    wxMessageBox(_("This build of Outfit Studio does not include FBX support. Use a build compiled with the Autodesk FBX SDK."), _("Info"), wxICON_INFORMATION);
 #endif
 }
 
@@ -357,7 +357,7 @@ void OutfitStudioFrame::OnExportFBX(wxCommandEvent& WXUNUSED(event)) {
 		wxMessageBox(_("Failed to export FBX file!"), _("Export Error"), wxICON_ERROR);
 	}
 #else
-	wxMessageBox(_("FBX is only supported in 64-bit builds of Outfit Studio. Start the 64-bit Outfit Studio executable instead."), _("Info"), wxICON_INFORMATION);
+    wxMessageBox(_("This build of Outfit Studio does not include FBX support. Use a build compiled with the Autodesk FBX SDK."), _("Info"), wxICON_INFORMATION);
 #endif
 }
 
@@ -383,7 +383,7 @@ void OutfitStudioFrame::OnExportShapeFBX(wxCommandEvent& WXUNUSED(event)) {
 		wxMessageBox(_("Failed to export FBX file!"), _("Error"), wxICON_ERROR);
 	}
 #else
-	wxMessageBox(_("FBX is only supported in 64-bit builds of Outfit Studio. Start the 64-bit Outfit Studio executable instead."), _("Info"), wxICON_INFORMATION);
+    wxMessageBox(_("This build of Outfit Studio does not include FBX support. Use a build compiled with the Autodesk FBX SDK."), _("Info"), wxICON_INFORMATION);
 #endif
 }
 

@@ -2270,6 +2270,9 @@
     <ClInclude Include="src\components\MeshAnalysis.h">
       <Filter>Components</Filter>
     </ClInclude>
+    <ClInclude Include="src\components\TransferPreset.h">
+      <Filter>Components</Filter>
+    </ClInclude>
     <ClInclude Include="src\components\MeshDeform.h">
       <Filter>Components</Filter>
     </ClInclude>

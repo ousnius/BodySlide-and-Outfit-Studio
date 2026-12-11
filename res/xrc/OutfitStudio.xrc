@@ -55,6 +55,14 @@
 						<radio>1</radio>
 						<checked>1</checked>
 					</object>
+                    <object class="tool" name="btnOriginRadius">
+                        <label>Origin Radius</label>
+                        <tooltip>Select a pivot anchor to edit its influence radius. Drag the ring to resize it.</tooltip>
+                        <bitmap default_size="24,24">$(AppDir)\res\images\PivotAnchorsCommitted.svg</bitmap>
+                        <bitmap2 default_size="24,24">$(AppDir)\res\images\PivotAnchors_d.svg</bitmap2>
+                        <radio>1</radio>
+                        <disabled>1</disabled>
+                    </object>
 					<object class="tool" name="btnMaskBrush">
 						<label>Mask</label>
 						<tooltip>Mask vertices to prevent them from being transformed.\nHold down the ALT key to remove masking.</tooltip>
@@ -225,6 +233,37 @@
 								<bitmap2 default_size="24,24">$(AppDir)\res\images\Pivot_d.svg</bitmap2>
 								<toggle>1</toggle>
 							</object>
+                            <object class="tool" name="editIndividualOrigins">
+                                <label>Individual Origins</label>
+                                <tooltip>Set a positive Origin Radius for each active anchor. X Mirror reflects a lone active anchor across model X = 0.</tooltip>
+                                <bitmap default_size="24,24">$(AppDir)\res\images\IndividualOrigins.svg</bitmap>
+                                <toggle>1</toggle>
+                            </object>
+                            <object class="tool" name="editShowOriginAxes">
+                                <label>Show Origin Axes</label>
+                                <tooltip>Show the local X, Y and Z axes at each pivot anchor.</tooltip>
+                                <bitmap default_size="24,24">$(AppDir)\res\images\ShowOriginAxes.svg</bitmap>
+                                <toggle>1</toggle>
+                            </object>
+                            <object class="tool" name="editNormalOrientation">
+                                <label>Normal Orientation</label>
+                                <tooltip>Orient the transform gizmo using the surface normal at each pivot anchor.</tooltip>
+                                <bitmap default_size="24,24">$(AppDir)\res\images\NormalOrientation.svg</bitmap>
+                                <toggle>1</toggle>
+                            </object>
+                            <object class="tool" name="btnEditPivotAnchors">
+                                <label>Edit Pivot Anchors</label>
+                                <tooltip>Select vertices to add or remove pivot anchors. Press Enter to apply or Escape to cancel.</tooltip>
+                                <bitmap default_size="24,24">$(AppDir)\res\images\PivotAnchors.svg</bitmap>
+                                <bitmap2 default_size="24,24">$(AppDir)\res\images\PivotAnchors_d.svg</bitmap2>
+                                <toggle>1</toggle>
+                            </object>
+                            <object class="tool" name="btnClearPivotAnchors">
+                                <label>Clear Pivot Anchors</label>
+                                <tooltip>Remove all pivot anchors and their influence regions.</tooltip>
+                                <bitmap default_size="24,24">$(AppDir)\res\images\ClearPivotAnchors.svg</bitmap>
+                                <bitmap2 default_size="24,24">$(AppDir)\res\images\ClearPivotAnchors_d.svg</bitmap2>
+                            </object>
 							<object class="tool" name="btnVertexEdit">
 								<label>Vertex Edit</label>
 								<tooltip>Lets you select vertices to add to or remove from the mask.\nClick on a vertex to select/unmask it.\nHold down CTRL to unselect/mask it.</tooltip>
@@ -2415,6 +2454,31 @@
 				<help>Redo the next undone action.</help>
 			</object>
 			<object class="separator" />
+            <object class="wxMenuItem" name="editIndividualOrigins">
+                <label>Individual Origins</label>
+                <help>Set a positive Origin Radius for each active anchor. X Mirror reflects a lone active anchor across model X = 0.</help>
+                <checkable>1</checkable>
+            </object>
+            <object class="wxMenuItem" name="editShowOriginAxes">
+                <label>Show Origin Axes</label>
+                <help>Show the local X, Y and Z axes at each pivot anchor.</help>
+                <checkable>1</checkable>
+            </object>
+            <object class="wxMenuItem" name="editNormalOrientation">
+                <label>Normal Orientation</label>
+                <help>Orient the transform gizmo using the surface normal at each pivot anchor.</help>
+                <checkable>1</checkable>
+            </object>
+            <object class="wxMenuItem" name="editPivotAnchors">
+                <label>Edit Pivot Anchors</label>
+                <help>Select vertices to add or remove pivot anchors. Press Enter to apply or Escape to cancel.</help>
+                <checkable>1</checkable>
+            </object>
+            <object class="wxMenuItem" name="editClearPivotAnchors">
+                <label>Clear Pivot Anchors</label>
+                <help>Remove all pivot anchors and their influence regions.</help>
+            </object>
+            <object class="separator" />
 			<object class="wxMenuItem" name="btnXMirror">
 				<label>X Mirror\tX</label>
 				<help>Mirror edits across the X axis.</help>
@@ -2774,6 +2838,10 @@
 				<help>Negates the current slider, reversing it's effect</help>
 				<enabled>0</enabled>
 			</object>
+            <object class="wxMenuItem" name="sliderTransfer">
+                <label>Slider Transfer...</label>
+                <help>Transfer movement from a reference or master shape to selected shapes.</help>
+            </object>
 			<object class="wxMenuItem" name="sliderRigidify">
 				<label>Rigidify Parts...</label>
 				<help>Makes the unmasked parts of the selected shapes, like buckles and plates, follow the current slider (or the checked sliders) without bending.</help>
@@ -2812,6 +2880,11 @@
 					<help>Navigate and select meshes (or vertices in vertex mode).</help>
 					<radio>1</radio>
 				</object>
+                <object class="wxMenuItem" name="btnOriginRadius">
+                    <label>Origin Radius</label>
+                    <help>Select a pivot anchor to edit its influence radius. Drag the ring to resize it.</help>
+                    <radio>1</radio>
+                </object>
 				<object class="wxMenuItem" name="btnMaskBrush">
 					<label>Mask</label>
 					<help>Mask vertices to prevent them from being transformed.\nHold down the ALT key to remove masking.</help>

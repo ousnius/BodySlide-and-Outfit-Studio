@@ -996,3 +996,21 @@ void Mesh::ConnectedPointsInTwoSpheres(const Vector3& center1, const Vector3& ce
 		}
 	}
 }
+
+
+// CPU-only model-space centroid calculation shared by the viewport pivot and tests.
+bool CalculateMeshVertexAnchorCentroid(const std::vector<MeshVertexAnchorRef>& anchors, Vector3& center) {
+    if (anchors.empty())
+        return false;
+
+    Vector3 total;
+    for (const auto& anchor : anchors) {
+        if (!anchor.mesh || !anchor.mesh->verts || anchor.vertexIndex < 0 || anchor.vertexIndex >= anchor.mesh->nVerts)
+            return false;
+
+        total += anchor.mesh->TransformPosMeshToModel(anchor.mesh->verts[anchor.vertexIndex]);
+    }
+
+    center = total / static_cast<float>(anchors.size());
+    return true;
+}

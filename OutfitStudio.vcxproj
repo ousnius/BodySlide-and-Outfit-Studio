@@ -815,6 +815,7 @@
     <ClInclude Include="src\components\ClippingFixer.h" />
     <ClInclude Include="src\components\MaskOps.h" />
     <ClInclude Include="src\components\MeshAnalysis.h" />
+    <ClInclude Include="src\components\TransferPreset.h" />
     <ClInclude Include="src\components\MeshRefine.h" />
     <ClInclude Include="src\components\PhysicsChains.h" />
     <ClInclude Include="src\components\PoseMath.h" />

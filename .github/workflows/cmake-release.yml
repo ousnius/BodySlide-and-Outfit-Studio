@@ -114,6 +114,27 @@ jobs:
           path: vcpkg-binary-cache
           key: ${{ steps.vcpkg-prune.outputs.key }}
 
+      - name: Install Autodesk FBX SDK 2020.3.12 (VS 2022 x64)
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP "fbxsdk.exe"
+          $root = Join-Path $env:RUNNER_TEMP "fbxsdk"
+          Invoke-WebRequest 'https://damassets.autodesk.net/content/dam/autodesk/www/files/fbx2020312_fbxsdk_vs2022_win.exe' -OutFile $installer
+          $signature = Get-AuthenticodeSignature $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O="?Autodesk,? Inc') {
+            throw "Expected a valid Autodesk installer signature"
+          }
+          $process = Start-Process $installer -ArgumentList "/S /D=$root" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "FBX SDK setup failed ($($process.ExitCode))" }
+          if (!(Test-Path "$root/include/fbxsdk.h")) {
+            $root = "$env:ProgramFiles/Autodesk/FBX/FBX SDK/2020.3.12"
+          }
+          if (!(Test-Path "$root/include/fbxsdk.h")) { throw "Missing SDK headers under $root" }
+          Get-ChildItem -LiteralPath $root -Recurse -Filter *.lib -File |
+            ForEach-Object { Write-Host $_.FullName }
+          "FBXSDK_ROOT=$root" >> $env:GITHUB_ENV
+
       - name: Configure CMake
         shell: pwsh
         run: |
@@ -125,7 +146,16 @@ jobs:
             "-DCMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO=RelWithDebInfo;Release;None;NOCONFIG" `
             -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TARGET_TRIPLET" `
             -DBSOS_BUILD_TESTS=ON `
-            -DBSOS_ENABLE_FBXSDK=OFF
+            -DBSOS_ENABLE_FBXSDK=ON `
+            -DBSOS_REQUIRE_FBXSDK=ON
+
+      - name: Verify static FBX SDK selection
+        shell: pwsh
+        run: |
+          $line = Select-String '^FBXSDK_LIBRARY_RELEASE:FILEPATH=' build/windows-x64-relwithdebinfo/CMakeCache.txt
+          $library = ($line.Line -split '=', 2)[1]
+          if ((Split-Path $library -Leaf) -ne 'libfbxsdk-mt.lib') { throw "Expected static MT FBX SDK, found $library" }
+          Write-Host "Selected $library"
 
       - name: Build
         shell: pwsh

@@ -24,6 +24,7 @@ bool wxSliderPanel::Create(wxWindow* parent, const wxString& name, int sliderMin
 		btnSliderProp->SetName(name + "|btnSliderProp");
 		btnMinus->SetName(name + "|btnMinus");
 		btnPlus->SetName(name + "|btnPlus");
+        btnTransfer->SetName(name + "|btnTransfer");
 		sliderCheck->SetName(name + "|check");
 		sliderName->SetName(name + "|lbl");
 		slider->SetName(name + "|slider");
@@ -41,6 +42,7 @@ bool wxSliderPanel::Create(wxWindow* parent, const wxString& name, int sliderMin
 		btnSliderProp->Hide();
 		btnMinus->Hide();
 		btnPlus->Hide();
+        btnTransfer->Hide();
 
 		editing = false;
 		SetBackgroundColour(wxColour(64, 64, 64));
@@ -84,6 +86,18 @@ bool wxSliderPanel::Create(wxWindow* parent, const wxString& name, int sliderMin
 	btnPlus->SetToolTip(_("Strengthen slider data by 1%."));
 	btnPlus->SetForegroundColour(wxTransparentColour);
 	sizer->Add(btnPlus, 0, wxALIGN_CENTER_VERTICAL | wxALL);
+    // Shared by the pooled rows. Keep a light outline for dark themes.
+    static const auto wand = wxBitmapBundle::FromSVG(R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+        <path d="M1 13L10 4L12 6L3 15Z" fill="#3d3d3d" stroke="#ffffff" stroke-width="1"/>
+        <path d="M8 6L10 4L12 6L10 8Z" fill="#6de3ff"/>
+        <path d="M5 0L6 3L9 4L6 5L5 8L4 5L1 4L4 3Z M13 0L14 2L16 3L14 4L13 6L12 4L10 3L12 2Z M13 8L14 10L16 11L14 12L13 14L12 12L10 11L12 10Z" fill="#ffca45" stroke="#654815" stroke-width=".5"/>
+    </svg>)svg", wxSize(16, 16));
+    btnTransfer = new wxBitmapButton();
+    btnTransfer->Hide();
+    btnTransfer->Create(this, wxID_ANY, wand, wxDefaultPosition, FromDIP(wxSize(22, 22)), wxBU_AUTODRAW, wxDefaultValidator, name + "|btnTransfer");
+    btnTransfer->SetToolTip(_("Slider Transfer: copy movement from a reference or master shape."));
+    sizer->Add(btnTransfer, 0, wxALIGN_CENTER_VERTICAL);
+
 
 	sliderCheck = new wxCheckBox();
 	sliderCheck->Create(this, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, name + "|check");

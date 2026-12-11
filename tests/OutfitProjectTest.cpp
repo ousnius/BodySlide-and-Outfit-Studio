@@ -1,5 +1,7 @@
+#include "components/MeshAnalysis.h"
 #include "components/AddOnSliders.h"
 #include "components/MaskOps.h"
+#include "components/TweakBrush.h"
 #include "components/SliderSetIndex.h"
 #include "project/BrushStrokeController.h"
 #include "project/OutfitProject.h"
@@ -2239,3 +2241,352 @@ TEST_CASE("Duplicated Starfield shapes get their own mesh file once they differ"
 		CHECK(copyPath() == "Outfit\\Copy_0");
 	}
 }
+
+TEST_CASE("Mesh vertex anchor centroid is averaged in model space", "[Mesh]") {
+    ProjectFixture f;
+    Mesh* body = f.host.GetShapeMesh("Body");
+    Mesh* skirt = f.host.GetShapeMesh("Skirt");
+    REQUIRE(body);
+    REQUIRE(skirt);
+    REQUIRE(body->nVerts >= 2);
+    REQUIRE(skirt->nVerts >= 1);
+
+    body->verts[0] = Vector3(1.0f, 0.0f, 0.0f);
+    body->verts[1] = Vector3(3.0f, 0.0f, 0.0f);
+    skirt->verts[0] = Vector3(0.0f, 1.0f, 0.0f);
+
+    nifly::MatTransform bodyTransform;
+    bodyTransform.translation = Vector3(10.0f, 0.0f, 0.0f);
+    bodyTransform.scale = 2.0f;
+    body->SetXformMeshToModel(bodyTransform);
+
+    nifly::MatTransform skirtTransform;
+    skirtTransform.translation = Vector3(0.0f, 20.0f, 0.0f);
+    skirtTransform.scale = 3.0f;
+    skirt->SetXformMeshToModel(skirtTransform);
+
+    Vector3 singleCenter;
+    REQUIRE(CalculateMeshVertexAnchorCentroid({{body, 0}}, singleCenter));
+    CHECK(singleCenter.x == Catch::Approx(12.0f));
+    CHECK(singleCenter.y == Catch::Approx(0.0f));
+
+    Vector3 center;
+    std::vector<MeshVertexAnchorRef> anchors{{body, 0}, {body, 1}, {skirt, 0}};
+    REQUIRE(CalculateMeshVertexAnchorCentroid(anchors, center));
+    CHECK(center.x == Catch::Approx(28.0f / 3.0f));
+    CHECK(center.y == Catch::Approx(23.0f / 3.0f));
+    CHECK(center.z == Catch::Approx(0.0f));
+
+    // Only the skirt vertex moves. Its displacement in model space is
+    // divided by the total number of anchors, including both body vertices.
+    skirt->verts[0].y += 2.0f;
+    REQUIRE(CalculateMeshVertexAnchorCentroid(anchors, center));
+    CHECK(center.y == Catch::Approx(29.0f / 3.0f));
+    REQUIRE(CalculateMeshVertexAnchorCentroid({{skirt, 0}}, singleCenter));
+    CHECK(singleCenter.y == Catch::Approx(29.0f));
+
+    Vector3 unchanged(5.0f, 6.0f, 7.0f);
+    CHECK_FALSE(CalculateMeshVertexAnchorCentroid({{body, body->nVerts}}, unchanged));
+    CHECK(unchanged.x == Catch::Approx(5.0f));
+    CHECK(unchanged.y == Catch::Approx(6.0f));
+    CHECK(unchanged.z == Catch::Approx(7.0f));
+}
+
+TEST_CASE("Gizmo transforms use individual origins and the selected mirror plane", "[GizmoOrigins]") {
+    Mesh mesh;
+    mesh.nVerts = 5;
+    mesh.verts = std::make_unique<Vector3[]>(mesh.nVerts);
+    const Vector3 initial[] = {{2, 0, 0}, {3, 0, 0}, {8, 0, 0}, {9, 0, 0}, {14, 0, 0}};
+    std::copy(std::begin(initial), std::end(initial), mesh.verts.get());
+    TB_XForm brush;
+    brush.setMirror(false);
+    brush.setStrength(1.0f);
+    brush.SetInfluenceOrigins({{initial[0], 1.5f}, {initial[2], 1.5f}});
+    TweakPickInfo pick{}, drag{};
+    pick.center = Vector3(5, 0, 0);
+    pick.origin = Vector3(6, 0, 0);
+    pick.normal = Vector3(0, 0, 1);
+    pick.view = Vector3(1, 0, 0);
+    drag.origin = Vector3(5, 1, 0);
+    UndoStateProject undo;
+    undo.usss.resize(1);
+    auto apply = [&](int type) {
+        brush.SetXFormType(type);
+        brush.strokeInit({&mesh}, pick, undo);
+        brush.brushAction(&mesh, drag, nullptr, 0, undo.usss[0]);
+    };
+
+    SECTION("A normal-axis drag moves each region along its own normal") {
+        GizmoFrame tilted{{0, 1, 0}, {0, 0, 1}, {1, 0, 0}};
+        brush.SetFrame(tilted, true);
+        brush.SetInfluenceOrigins({{initial[0], 1.5f, tilted}, {initial[2], 1.5f, {}}});
+        pick.view = {0, 0, 1};
+        drag.origin = pick.origin + tilted.z;
+        apply(0);
+        CHECK(mesh.verts[0].DistanceTo(initial[0] + tilted.z) < 0.0001f);
+        CHECK(mesh.verts[2].DistanceTo(initial[2] + Vector3(0, 0, 1)) < 0.0001f);
+        CHECK(mesh.verts[4] == initial[4]);
+    }
+    SECTION("Shared normal orientation scales along the tilted local Z axis") {
+        GizmoFrame tilted{{0, 1, 0}, {0, 0, 1}, {1, 0, 0}};
+        brush.SetFrame(tilted, true);
+        brush.ClearInfluenceOrigins();
+        pick.view = {0, 0, 1};
+        drag.origin = pick.origin + tilted.z * 10;
+        apply(2);
+        for (int i = 0; i < mesh.nVerts; ++i)
+            CHECK(mesh.verts[i].x == Catch::Approx(5 + 2 * (initial[i].x - 5)));
+    }
+    SECTION("The active right origin follows its gizmo under X Mirror") {
+        brush.SetFrame({}, true, true);
+        brush.setMirror(true);
+        brush.SetMirrorPlaneX(5);
+        drag.origin = pick.origin + Vector3(1, 0, 0);
+        apply(0);
+        CHECK(mesh.verts[0].x == Catch::Approx(1));
+        CHECK(mesh.verts[2].x == Catch::Approx(9));
+    }
+    SECTION("Uniform scale begins at identity for an off-center pick") {
+        pick.origin = Vector3(7, 3, 1);
+        drag.origin = pick.origin;
+        apply(3);
+        for (int i = 0; i < mesh.nVerts; ++i)
+            CHECK(mesh.verts[i].DistanceTo(initial[i]) < 0.0001f);
+    }
+    SECTION("Rotate the two neighborhoods independently") {
+        apply(1);
+        for (int i : {0, 2, 4})
+            CHECK(mesh.verts[i].DistanceTo(initial[i]) < 0.0001f);
+        for (int i : {1, 3}) {
+            CHECK(mesh.verts[i].x == Catch::Approx(initial[i-1].x));
+            CHECK(std::fabs(mesh.verts[i].y) == Catch::Approx(1.0f));
+        }
+    }
+    SECTION("Scale about each origin and leave outside vertices still") {
+        drag.origin = Vector3(16, 0, 0);
+        apply(2);
+        for (int i : {0, 2, 4})
+            CHECK(mesh.verts[i].DistanceTo(initial[i]) < 0.0001f);
+        CHECK(mesh.verts[1].x == Catch::Approx(4.0f));
+        CHECK(mesh.verts[3].x == Catch::Approx(10.0f));
+    }
+    SECTION("Shared pivot scales every vertex regardless of stored radii") {
+        brush.ClearInfluenceOrigins();
+        drag.origin = Vector3(16, 0, 0);
+        apply(2);
+        for (int i = 0; i < mesh.nVerts; ++i)
+            CHECK(mesh.verts[i].x == Catch::Approx(5 + 2 * (initial[i].x - 5)));
+    }
+    SECTION("Explicit asymmetric origins retain rigid mirrored neighborhoods") {
+        brush.SetMirrorPlaneX(5.1f);
+        brush.setMirror(true);
+        mesh.verts[4] = Vector3(7, 0, 0);
+        SECTION("Move preserves both offsets on the reflected shape") {
+            drag.origin = Vector3(7, 0, 0);
+            apply(0);
+            CHECK(mesh.verts[0].x == Catch::Approx(3));
+            CHECK(mesh.verts[2].x == Catch::Approx(7));
+            CHECK(mesh.verts[3].x == Catch::Approx(8));
+            CHECK(mesh.verts[4].x == Catch::Approx(6));
+        }
+        SECTION("Opposite Z rotations about fixed origins") {
+            const float angle = 15.0f * nifly::DEG2RAD;
+            drag.origin = pick.center + Vector3(std::cos(angle), std::sin(angle), 0);
+            apply(1);
+            CHECK(mesh.verts[0].DistanceTo(initial[0]) < 0.0001f);
+            CHECK(mesh.verts[2].DistanceTo(initial[2]) < 0.0001f);
+            CHECK(std::fabs(mesh.verts[1].y) == Catch::Approx(std::sin(angle)));
+            CHECK(mesh.verts[1].y == Catch::Approx(-mesh.verts[3].y));
+            CHECK(mesh.verts[4].y == Catch::Approx(-mesh.verts[3].y));
+        }
+        SECTION("Mirror scale uses the same factor around each origin") {
+            drag.origin = Vector3(16, 0, 0);
+            apply(2);
+            CHECK(mesh.verts[1].x == Catch::Approx(4));
+            CHECK(mesh.verts[3].x == Catch::Approx(10));
+            CHECK(mesh.verts[4].x == Catch::Approx(6));
+        }
+    }
+    SECTION("Mirror scale around a shared pivot on the mirror plane") {
+        brush.ClearInfluenceOrigins();
+        brush.SetMirrorPlaneX(pick.center.x);
+        brush.setMirror(true);
+        drag.origin = Vector3(16, 0, 0);
+        apply(2);
+        for (int i = 0; i < mesh.nVerts; ++i)
+            CHECK(mesh.verts[i].x == Catch::Approx(5 + 2 * (initial[i].x - 5)));
+    }
+    SECTION("Mirror translation reaches the reflected region around X=5") {
+        brush.SetMirrorPlaneX(5);
+        brush.SetInfluenceOrigins({{initial[2], 1.5f}});
+        brush.setMirror(true);
+        drag.origin = Vector3(7, 0, 0);
+        apply(0);
+        CHECK(mesh.verts[0].x == Catch::Approx(1));
+        CHECK(mesh.verts[2].x == Catch::Approx(9));
+        CHECK(mesh.verts[4].x == Catch::Approx(14));
+    }
+}
+
+TEST_CASE("Rest-space slider undo and redo work without a viewport mesh", "[OutfitProject][Transfer]") {
+    ProjectFixture f;
+    UndoStateProject step;
+    const Vector3 movement(1, -2, 3);
+    REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, "Grow", {{0, movement}}, step).ok);
+    f.host.meshes.clear();
+    std::vector<Vector3> data;
+    f.ops.ApplyShapeEdits(step, true);
+    REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", data).ok);
+    REQUIRE_FALSE(data.empty());
+    CHECK(data.front().IsZero(true));
+    f.ops.ApplyShapeEdits(step, false);
+    REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", data).ok);
+    CHECK((data.front() - movement).IsZero(true));
+}
+
+TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo stroke", "[GizmoOrigins]") {
+    Mesh mesh;
+    mesh.nVerts = 4;
+    mesh.verts = std::make_unique<Vector3[]>(4);
+    mesh.verts[0] = {-3,0,0};
+    mesh.verts[1] = {-4,0,0};
+    mesh.verts[2] = {3,0,0};
+    mesh.verts[3] = {4,0,0};
+    TB_XForm brush;
+    brush.setMirror(true);
+    brush.SetFrame({}, false);
+    TweakPickInfo start{}, end{};
+    start.center = {3,0,0};
+    start.origin = {4,0,0};
+    start.view = {1,0,0};
+    start.normal = {0,0,1};
+    end.origin = {5,0,0};
+    UndoStateProject undo;
+    undo.usss.resize(1);
+    auto run = [&](int type) {
+        brush.SetXFormType(type);
+        brush.strokeInit({&mesh}, start, undo);
+        brush.brushAction(&mesh, end, nullptr, 0, undo.usss[0]);
+    };
+    SECTION("Single off-center anchor reflects translation") {
+        REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 1.5f}}, 0, start.center.x));
+        run(0);
+        CHECK(mesh.verts[0].x == Catch::Approx(-4));
+        CHECK(mesh.verts[2].x == Catch::Approx(4));
+    }
+    SECTION("A disabled opposite anchor does not suppress reflected rotation") {
+        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},0}, {start.center,1.5f}}, 1, 0));
+        end.origin = {3,1,0};
+        run(1);
+        CHECK(mesh.verts[1].DistanceTo({-3,1,0}) < 1e-4f);
+        CHECK(mesh.verts[3].DistanceTo({3,1,0}) < 1e-4f);
+    }
+    SECTION("Selected right anchor drives both sides without normal orientation") {
+        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},0.5f}, {start.center,0.5f}}, 1, 0));
+        run(0);
+        CHECK(mesh.verts[0].x == Catch::Approx(-4));
+        CHECK(mesh.verts[2].x == Catch::Approx(4));
+        CHECK(mesh.verts[3].x == Catch::Approx(4));
+    }
+    SECTION("No positive radius means no stroke or fallback whole-mesh transform") {
+        REQUIRE_FALSE(brush.ConfigureIndividualOrigins({{start.center,0}}, 0, start.center.x));
+        run(0);
+        CHECK(mesh.verts[2].x == Catch::Approx(3));
+    }
+}
+
+TEST_CASE("Split NIF targets share anchor coverage and undo stationary replacement", "[OutfitProject][Transfer]") {
+    using namespace MeshAnalysis;
+    ProjectFixture f;
+    REQUIRE(f.project.ImportNIF(WriteGridNif(f.folder.path, "Right.nif", "Right", 2, 0), false) == 0);
+    auto* nif = f.project.GetWorkNif();
+    auto* right = nif->FindBlockByName<NiShape>("Right");
+    REQUIRE(right);
+    std::vector<Vector3> leftPoints, rightPoints;
+    REQUIRE(nif->GetVertsForShape(f.skirt, leftPoints));
+    REQUIRE(nif->GetVertsForShape(right, rightPoints));
+    for (auto& v : leftPoints)
+        v.x -= 12;
+    nif->SetVertsForShape(f.skirt, leftPoints);
+    f.host.BuildMeshes();
+    std::vector<Triangle> leftTris, rightTris;
+    f.skirt->GetTriangles(leftTris);
+    right->GetTriangles(rightTris);
+    std::vector<Vector3> pivots{{-7,5,0},{5,5,0}};
+    std::vector<size_t> counts(2), leftGroups, rightGroups;
+    REQUIRE(AssignTransferParts(leftPoints, leftTris, pivots, leftGroups, &counts));
+    CHECK(counts[1] == 0);
+    REQUIRE(AssignTransferParts(rightPoints, rightTris, pivots, rightGroups, &counts));
+    CHECK(counts[0] == leftPoints.size());
+    CHECK(counts[1] == rightPoints.size());
+    std::vector<RigidMotion> motions;
+    REQUIRE(FitTransfer(pivots, {}, {{0,1,0},{}}, {0,1}, TransferMode::Move, false, motions));
+    REQUIRE(f.ops.SetSliderDeltas(right, "Grow", {{0,{0,0,2}}}, false).ok);
+    std::vector<Vector3> leftOld, rightOld;
+    REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", leftOld).ok);
+    REQUIRE(f.ops.GetSliderDeltas(right, "Grow", rightOld).ok);
+    std::unordered_map<uint16_t,Vector3> changes;
+    double rms;
+    bool clears;
+    UndoStateProject step;
+    REQUIRE(TransferChanges(leftPoints, leftGroups, motions, {}, leftOld, false, rms, clears, &changes));
+    CHECK_FALSE(clears);
+    REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, "Grow", changes, step).ok);
+    CHECK_FALSE(TransferChanges(rightPoints, rightGroups, motions, {}, rightOld, false, rms, clears, &changes));
+    CHECK(changes.empty());
+    REQUIRE(TransferChanges(rightPoints, rightGroups, motions, {}, rightOld, true, rms, clears, &changes));
+    CHECK(clears);
+    REQUIRE(f.ops.ChangeSliderDeltas(right, "Grow", changes, step).ok);
+    REQUIRE(step.usss.size() == 2);
+    auto verify = [&](bool applied) {
+        std::vector<Vector3> leftNow, rightNow;
+        REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", leftNow).ok);
+        REQUIRE(f.ops.GetSliderDeltas(right, "Grow", rightNow).ok);
+        for (size_t i = 0; i < leftNow.size(); i++)
+            CHECK((leftNow[i] - (applied ? Vector3(0,1,0) : leftOld[i])).IsZero(true));
+        for (size_t i = 0; i < rightNow.size(); i++)
+            CHECK((rightNow[i] - (applied ? Vector3() : rightOld[i])).IsZero(true));
+        if (applied)
+            CHECK_FALSE(TransferChanges(rightPoints, rightGroups, motions, {}, rightNow, true, rms, clears));
+    };
+    verify(true);
+    f.ops.ApplyShapeEdits(step, true);
+    verify(false);
+    f.ops.ApplyShapeEdits(step, false);
+    verify(true);
+}
+
+#ifdef USE_FBXSDK
+#include "files/FBXWrangler.h"
+#include <filesystem>
+#include <chrono>
+
+TEST_CASE("FBX exports and reimports selected and full geometry", "[FBX]") {
+    nifly::NifFile mesh;
+    mesh.Create(nifly::NiVersion::getFO4());
+    std::vector<nifly::Vector3> vertices{{0,0,0}, {1,0,0}, {0,1,0}};
+    std::vector<nifly::Triangle> triangles{{0,1,2}};
+    std::vector<nifly::Vector2> uv{{0,0}, {1,0}, {0,1}};
+    auto* first = mesh.CreateShapeFromData("First", &vertices, &triangles, &uv);
+    REQUIRE(first);
+    REQUIRE(mesh.CreateShapeFromData("Second", &vertices, &triangles, &uv));
+    for (bool selected : {true, false}) {
+        auto path = std::filesystem::temp_directory_path() /
+            ("bsos-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".fbx");
+        FBXWrangler writer;
+        writer.AddNif(&mesh, nullptr, false, selected ? first : nullptr);
+        REQUIRE(writer.ExportScene(path.string()));
+        FBXWrangler reader;
+        bool imported = reader.ImportScene(path.string());
+        std::filesystem::remove(path);
+        REQUIRE(imported);
+        std::vector<std::string> importedNames;
+        reader.GetShapeNames(importedNames);
+        CHECK(importedNames.size() == (selected ? 1u : 2u));
+        auto* shape = reader.GetShape("First");
+        REQUIRE(shape);
+        CHECK(shape->verts.size() == 3);
+        CHECK(shape->tris.size() == 1);
+    }
+}
+#endif
