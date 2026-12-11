@@ -264,7 +264,7 @@ void wxGLPanel::SetMeshTextures(const std::string& shapeName,
 	}
 }
 
-void wxGLPanel::UpdateMeshVertices(const std::string& shapeName, std::vector<Vector3>* verts, bool updateBVH, bool recalcNormals, bool render, std::vector<Vector2>* uvs) {
+void wxGLPanel::UpdateMeshVertices(const std::string& shapeName, std::vector<Vector3>* verts, bool updateBVH, bool recalcNormals, bool render, std::vector<Vector2>* uvs, bool refreshAttachedPivot) {
 	Mesh* m = gls.GetMesh(shapeName);
 	if (m) {
 		gls.Update(m, verts, uvs);
@@ -274,6 +274,9 @@ void wxGLPanel::UpdateMeshVertices(const std::string& shapeName, std::vector<Vec
 
 		if (recalcNormals)
 			m->SmoothNormals();
+
+        if (refreshAttachedPivot)
+            MarkAttachedPivotDirty(shapeName);
 	}
 
 	if (render)
@@ -305,6 +308,7 @@ void wxGLPanel::DeleteMesh(const std::string& shape) {
 }
 
 void wxGLPanel::Cleanup() {
+    ClearAttachedPivot();
 	XMoveMesh = nullptr;
 	YMoveMesh = nullptr;
 	ZMoveMesh = nullptr;

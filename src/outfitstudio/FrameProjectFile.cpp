@@ -745,6 +745,7 @@ bool OutfitStudioFrame::LoadProject(const std::string& fileName,
 		ClearProject();
 		project->ClearReference();
 		project->ClearOutfit();
+        UpdatePivotAnchorTools(false, false);
 
 		glView->Cleanup();
 		glView->GetUndoHistory()->ClearHistory();
@@ -812,6 +813,7 @@ bool OutfitStudioFrame::LoadProject(const std::string& fileName,
 		UpdateToolScrollLayout();
 	}
 
+    UpdatePivotAnchorTools(glView->IsPivotAnchorCaptureActive(), !glView->IsPivotAnchorCaptureActive() && glView->HasPivotAnchors());
 	UpdateTitle();
 	AddProjectHistory(fileName, outfit);
 
@@ -1654,6 +1656,7 @@ void OutfitStudioFrame::ResetProject() {
 	ClearProject();
 	project->ClearReference();
 	project->ClearOutfit();
+    UpdatePivotAnchorTools(false, false);
 
 	glView->Cleanup();
 	glView->GetUndoHistory()->ClearHistory();
@@ -1682,6 +1685,7 @@ void OutfitStudioFrame::UpdateReferenceTemplates() {
 }
 
 void OutfitStudioFrame::ClearProject() {
+    glView->ClearAttachedPivot();
 	if (editUV)
 		editUV->Close();
 
@@ -1862,6 +1866,7 @@ void OutfitStudioFrame::RefreshGUIFromProj(bool render, bool stashMasks) {
 
 	UpdateUndoTools();
 	glView->UpdateFloor();
+    UpdatePivotAnchorTools(glView->IsPivotAnchorCaptureActive(), !glView->IsPivotAnchorCaptureActive() && glView->HasPivotAnchors());
 
 	if (render)
 		glView->Render();

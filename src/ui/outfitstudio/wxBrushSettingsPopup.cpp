@@ -7,6 +7,7 @@ See the included LICENSE file
 #include "outfitstudio/GLPanel.h"
 #include "outfitstudio/OutfitStudioFrame.h"
 
+#include <wx/choice.h>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -37,6 +38,46 @@ wxBrushSettingsPopupBase::wxBrushSettingsPopupBase(OutfitStudioFrame* parent, wx
 
 void wxBrushSettingsPopupBase::Setup(wxWindow* popupWin) {
 	popupWindow = popupWin;
+    auto* view = os->glView;
+    if (view->GetActiveTool() == ToolID::OriginRadius && view->GetOriginCount()) {
+        panel = new wxPanel(popupWin);
+        auto* layout = new wxBoxSizer(wxVERTICAL);
+        auto* origins = new wxChoice(panel, wxID_ANY);
+        for (size_t i = 0; i < view->GetOriginCount(); ++i)
+            origins->Append(wxString::Format("%zu. ", i + 1) + wxString::FromUTF8(view->GetOriginShape(i)));
+        const int index = std::max(0, view->GetSelectedOrigin());
+        origins->SetSelection(index);
+        view->SelectOrigin(index);
+        auto* radius = new wxSpinCtrlDouble(panel, wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
+            wxSP_ARROW_KEYS, 0, 1000, view->GetOriginRadius(index), 0.01);
+        radius->SetDigits(4);
+        auto* transparency = new wxSlider(panel, wxID_ANY, std::lround(view->GetPivotMarkerTransparency() * 100), 0, 100);
+        auto add = [&](const wxString& label, wxWindow* control) {
+            layout->Add(new wxStaticText(panel, wxID_ANY, label), 0, wxLEFT | wxTOP, 6);
+            layout->Add(control, 0, wxALL | wxEXPAND, 6);
+        };
+        add(_("Pivot Anchor"), origins);
+        add(_("Influence Radius"), radius);
+        add(_("Marker Transparency"), transparency);
+        origins->Bind(wxEVT_CHOICE, [view, radius](wxCommandEvent& event) {
+            view->SelectOrigin(event.GetSelection());
+            radius->SetValue(view->GetOriginRadius(event.GetSelection()));
+        });
+        radius->Bind(wxEVT_SPINCTRLDOUBLE, [view](wxSpinDoubleEvent& event) {
+            view->SetSelectedPivotAnchorRadius(event.GetValue());
+        });
+        radius->Bind(wxEVT_TEXT, [view, radius](wxCommandEvent&) {
+            double value;
+            if (radius->GetTextValue().ToDouble(&value) && value >= 0 && value <= 1000)
+                view->SetSelectedPivotAnchorRadius(value);
+        });
+        transparency->Bind(wxEVT_SLIDER, [view](wxCommandEvent& event) {
+            view->SetPivotMarkerTransparency(event.GetInt() / 100.0f);
+        });
+        panel->SetSizerAndFit(layout);
+        popupWin->SetClientSize(panel->GetSize());
+        return;
+    }
 
 	auto applySize = [&](float value) {
 		TweakBrush* brush = os->glView->GetActiveBrush();

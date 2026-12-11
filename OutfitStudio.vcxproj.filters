@@ -790,6 +790,9 @@
     <ClInclude Include="src\components\MeshAnalysis.h">
       <Filter>Components</Filter>
     </ClInclude>
+    <ClInclude Include="src\components\TransferPreset.h">
+      <Filter>Components</Filter>
+    </ClInclude>
     <ClInclude Include="src\components\MeshRefine.h">
       <Filter>Components</Filter>
     </ClInclude>

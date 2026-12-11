@@ -357,6 +357,7 @@
     <ClCompile Include="src\components\ClippingFixer.cpp" />
     <ClCompile Include="src\components\MaskTransfer.cpp" />
     <ClCompile Include="src\components\MeshAnalysis.cpp" />
+    <ClInclude Include="src\components\TransferPreset.h" />
     <ClCompile Include="src\components\MeshRefine.cpp" />
     <ClCompile Include="src\components\PhysicsChains.cpp" />
     <ClCompile Include="src\components\ClothData.cpp" />

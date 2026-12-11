@@ -436,7 +436,9 @@ static bool IsMenuOnlyTool(const char* name) {
 }
 
 static bool IsVerticalToolBarTool(const char* name) {
-	return strcmp(name, "btnTransform") == 0 || strcmp(name, "btnPivot") == 0 || strcmp(name, "btnVertexEdit") == 0;
+    return strcmp(name, "btnTransform") == 0 || strcmp(name, "btnPivot") == 0
+        || strcmp(name, "btnEditPivotAnchors") == 0 || strcmp(name, "btnClearPivotAnchors") == 0
+        || strcmp(name, "btnVertexEdit") == 0;
 }
 
 void OutfitStudioFrame::EnableTools(std::initializer_list<const char*> names, bool enable) {
@@ -546,6 +548,8 @@ void OutfitStudioFrame::EnableStandardTools() {
 	CheckTool("btnInflateBrush");
 	EnableTools({"btnTransform",
 				 "btnPivot",
+                 "btnEditPivotAnchors",
+                 "btnClearPivotAnchors",
 				 "btnVertexEdit",
 				 "btnInflateBrush",
 				 "btnDeflateBrush",
@@ -560,15 +564,25 @@ void OutfitStudioFrame::EnableStandardTools() {
 				 "refineMesh"},
 				true);
 	EnableTools({"btnWeightBrush", "btnColorBrush", "btnAlphaBrush"}, false);
+    if (glView)
+        UpdatePivotAnchorTools(glView->IsPivotAnchorCaptureActive(), !glView->IsPivotAnchorCaptureActive() && glView->HasPivotAnchors());
 }
 
 void OutfitStudioFrame::ShowTab(wxStateButton* tab, wxWindow* panel) {
 	currentTabButton = tab;
 
+    const bool pivotAnchorTab = tab == meshTabButton || tab == lightsTabButton;
+    if (!pivotAnchorTab) {
+        if (glView && glView->IsPivotAnchorCaptureActive())
+            glView->CancelPivotAnchorCapture();
+    }
+
 	for (wxWindow* other : std::initializer_list<wxWindow*>{outfitShapes, outfitBones, colorSettings, segPartEditor->GetSegmentTree(), segPartEditor->GetPartitionTree(), lightSettings})
 		if (other != panel)
 			other->Hide();
 	panel->Show();
+    if (glView)
+        UpdatePivotAnchorTools(glView->IsPivotAnchorCaptureActive(), !glView->IsPivotAnchorCaptureActive() && glView->HasPivotAnchors());
 
 	for (wxStateButton* other : {meshTabButton, boneTabButton, colorsTabButton, segmentTabButton, partitionTabButton, lightsTabButton})
 		if (other != tab)
@@ -600,7 +614,7 @@ void OutfitStudioFrame::EnterBoneTab() {
 
 	CheckTool("btnWeightBrush");
 	EnableTools({"btnWeightBrush", "btnInflateBrush", "btnDeflateBrush", "btnMoveBrush", "btnSmoothBrush", "btnUndiffBrush", "btnMoveVertexTool"}, true);
-	EnableTools({"btnColorBrush", "btnAlphaBrush", "btnPivot", "btnVertexEdit", "btnCollapseVertex", "btnFlipEdgeTool", "btnSplitEdgeTool", "deleteVerts", "refineMesh"},
+    EnableTools({"btnColorBrush", "btnAlphaBrush", "btnPivot", "btnEditPivotAnchors", "btnClearPivotAnchors", "btnVertexEdit", "btnCollapseVertex", "btnFlipEdgeTool", "btnSplitEdgeTool", "deleteVerts", "refineMesh"},
 				false);
 
 	segPartEditor->SetNoSubMeshes();
@@ -626,6 +640,8 @@ void OutfitStudioFrame::EnterColorsTab() {
 	EnableTools({"btnWeightBrush",
 				 "btnTransform",
 				 "btnPivot",
+                 "btnEditPivotAnchors",
+                 "btnClearPivotAnchors",
 				 "btnVertexEdit",
 				 "btnInflateBrush",
 				 "btnDeflateBrush",
@@ -653,6 +669,8 @@ void OutfitStudioFrame::EnterSegmentPartitionMode() {
 	EnableTools({"btnSelect",
 				 "btnTransform",
 				 "btnPivot",
+                 "btnEditPivotAnchors",
+                 "btnClearPivotAnchors",
 				 "btnVertexEdit",
 				 "btnInflateBrush",
 				 "btnDeflateBrush",

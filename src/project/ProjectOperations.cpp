@@ -180,11 +180,8 @@ RefreshFlags ProjectOperations::ApplyShapeEdits(UndoStateProject& usp, bool bIsU
 	if (!usp.sliderName.empty()) {
 		float sliderscale = 1 / usp.sliderscale;
 		for (auto& uss : usp.usss) {
-			Mesh* m = GetMesh(uss.shapeName);
-			if (!m)
-				continue;
-
-			auto shape = project.GetWorkNif()->FindBlockByName<NiShape>(m->shapeName);
+            // Rest-space slider edits belong to the project even when no viewport mesh exists.
+            auto shape = project.GetWorkNif()->FindBlockByName<NiShape>(uss.shapeName);
 			if (!shape)
 				continue;
 

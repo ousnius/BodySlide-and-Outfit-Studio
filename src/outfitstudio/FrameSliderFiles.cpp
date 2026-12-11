@@ -799,7 +799,7 @@ void OutfitStudioFrame::OnSliderImportFBX(wxCommandEvent& WXUNUSED(event)) {
 	ApplySliders();
 	HighlightSliderData();
 #else
-	wxMessageBox(_("FBX is only supported in 64-bit builds of Outfit Studio. Start the 64-bit Outfit Studio executable instead."), _("Info"), wxICON_INFORMATION);
+    wxMessageBox(_("This build of Outfit Studio does not include FBX support. Use a build compiled with the Autodesk FBX SDK."), _("Info"), wxICON_INFORMATION);
 #endif
 }
 

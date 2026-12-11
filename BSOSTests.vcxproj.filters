@@ -581,6 +581,9 @@
     <ClCompile Include="src\components\MeshAnalysis.cpp">
       <Filter>Components</Filter>
     </ClCompile>
+    <ClInclude Include="src\components\TransferPreset.h">
+      <Filter>Components</Filter>
+    </ClInclude>
     <ClCompile Include="src\components\MeshRefine.cpp">
       <Filter>Components</Filter>
     </ClCompile>

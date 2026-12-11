@@ -15,10 +15,16 @@ See the included LICENSE file
 #include "utils/ConfigurationManager.h"
 #include "ui/wxStateButton.h"
 #include "components/SliderPresets.h"
+#include "components/TransferPreset.h"
 #include "files/HkxFile.h"
 #include "ui/outfitstudio/PartitionTypeChoices.h"
 #include "ui/outfitstudio/SliderDataDialog.h"
 
+#include "components/MeshAnalysis.h"
+#include <wx/choice.h>
+#include <wx/checklst.h>
+#include <wx/file.h>
+#include <wx/filedlg.h>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
@@ -113,6 +119,7 @@ void OutfitStudioFrame::createSliderGUI(const std::string& name, wxScrolledWindo
 			sliderPanel->btnSliderProp->Bind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
 			sliderPanel->btnMinus->Bind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
 			sliderPanel->btnPlus->Bind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
+            sliderPanel->btnTransfer->Bind(wxEVT_BUTTON, &OutfitStudioFrame::OnSliderTransfer, this);
 			sliderPanel->sliderCheck->Bind(wxEVT_CHECKBOX, &OutfitStudioFrame::OnSliderCheckBox, this);
 			sliderPanel->slider->Bind(wxEVT_SLIDER, &OutfitStudioFrame::OnSlider, this);
 			sliderPanel->sliderReadout->Bind(wxEVT_TEXT, &OutfitStudioFrame::OnReadoutChange, this);
@@ -230,10 +237,12 @@ void OutfitStudioFrame::UpdateLiveMesh(NiShape* shape, bool updateBVH, bool upda
 }
 
 void OutfitStudioFrame::ApplySliders(bool recalcBVH) {
+    glView->BeginAttachedPivotUpdate();
 	for (auto& shape : project->GetWorkNif()->GetShapes())
 		UpdateLiveMesh(shape, recalcBVH, true);
 
 	physicsPreview->UpdateShapes();
+    glView->EndAttachedPivotUpdate();
 
 	bool tMode = glView->GetTransformMode();
 
@@ -305,6 +314,7 @@ void OutfitStudioFrame::HideSliderPanel(wxSliderPanel* sliderPanel) {
 	sliderPanel->btnSliderProp->Unbind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
 	sliderPanel->btnMinus->Unbind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
 	sliderPanel->btnPlus->Unbind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
+    sliderPanel->btnTransfer->Unbind(wxEVT_BUTTON, &OutfitStudioFrame::OnSliderTransfer, this);
 	sliderPanel->sliderCheck->Unbind(wxEVT_CHECKBOX, &OutfitStudioFrame::OnSliderCheckBox, this);
 	sliderPanel->slider->Unbind(wxEVT_SLIDER, &OutfitStudioFrame::OnSlider, this);
 	sliderPanel->sliderReadout->Unbind(wxEVT_TEXT, &OutfitStudioFrame::OnReadoutChange, this);
@@ -332,6 +342,7 @@ void OutfitStudioFrame::EnterSliderEdit(const std::string& sliderName) {
 			sliderPanel->btnSliderProp->Hide();
 			sliderPanel->btnMinus->Hide();
 			sliderPanel->btnPlus->Hide();
+            sliderPanel->btnTransfer->Hide();
 			sliderPanel->Layout();
 		}
 	}
@@ -352,6 +363,7 @@ void OutfitStudioFrame::EnterSliderEdit(const std::string& sliderName) {
 	sliderPanel->btnSliderProp->Show();
 	sliderPanel->btnMinus->Show();
 	sliderPanel->btnPlus->Show();
+    sliderPanel->btnTransfer->Show();
 	sliderPanel->Layout();
 	MenuEnterSliderEdit();
 
@@ -370,6 +382,7 @@ void OutfitStudioFrame::ExitSliderEdit() {
 			sliderPanel->btnSliderProp->Hide();
 			sliderPanel->btnMinus->Hide();
 			sliderPanel->btnPlus->Hide();
+            sliderPanel->btnTransfer->Hide();
 			sliderPanel->Layout();
 		}
 
@@ -938,6 +951,510 @@ void OutfitStudioFrame::OnSliderNegate(wxCommandEvent& WXUNUSED(event)) {
 	SetPendingChanges();
 }
 
+void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
+    using namespace MeshAnalysis;
+    const wxString title = _("Slider Transfer");
+    if (!project || glView->IsPivotAnchorCaptureActive()) {
+        wxMessageBox(_("Finish picking anchors with Enter first."), title, wxOK, this);
+        return;
+    }
+    auto* ref = project->GetBaseShape();
+    std::vector<NiShape*> selected, sources;
+    if (ref)
+        sources.push_back(ref);
+    for (auto* shape : project->GetWorkNif()->GetShapes())
+        if (shape && shape != ref)
+            sources.push_back(shape);
+    for (auto& item : selectedItems) {
+        auto* shape = item->GetShape();
+        if (shape && shape != ref && std::find(selected.begin(), selected.end(), shape) == selected.end())
+            selected.push_back(shape);
+    }
+    if (selected.empty()) {
+        wxMessageBox(_("Select one or more outfit shapes to receive the transfer."), title, wxOK, this);
+        return;
+    }
+
+    wxDialog dialog(this, wxID_ANY, title, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    auto* layout = new wxBoxSizer(wxVERTICAL);
+    auto row = [&]() {
+        auto* box = new wxBoxSizer(wxHORIZONTAL);
+        layout->Add(box, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 10);
+        return box;
+    };
+    auto button = [&](wxSizer* box, const wxString& caption) {
+        auto* b = new wxButton(&dialog, wxID_ANY, caption);
+        box->Add(b, 0, wxRIGHT, 5);
+        return b;
+    };
+    auto* top = row();
+    top->Add(new wxStaticText(&dialog, wxID_ANY, _("Source")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
+    auto* source = new wxChoice(&dialog, wxID_ANY);
+    for (auto* shape : sources)
+        source->Append((shape == ref ? _("Reference: ") : _("Master: ")) + wxString::FromUTF8(shape->name.get()));
+    source->SetSelection(!ref && selected.front() == sources.front() && sources.size() > 1 ? 1 : 0);
+    top->Add(source, 1, wxRIGHT, 8);
+    auto* mode = new wxChoice(&dialog, wxID_ANY);
+    top->Add(mode);
+    auto* targetsLabel = new wxStaticText(&dialog, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
+    row()->Add(targetsLabel, 1, wxEXPAND);
+    auto* tools = row();
+    auto* single = button(tools, _("Auto: one"));
+    auto* pair = button(tools, _("Auto: left + right"));
+    auto* load = button(tools, _("Load preset..."));
+    auto* save = button(tools, _("Save preset..."));
+    auto* anchorLabel = new wxStaticText(&dialog, wxID_ANY, "");
+    row()->Add(anchorLabel);
+
+    auto* options = row();
+    auto* sliders = new wxCheckListBox(&dialog, wxID_ANY, wxDefaultPosition, dialog.FromDIP(wxSize(245, 165)));
+    options->Add(sliders, 1, wxEXPAND | wxRIGHT, 10);
+    auto* choices = new wxBoxSizer(wxVERTICAL);
+    options->Add(choices);
+    auto* active = button(choices, _("Active only"));
+    auto* checked = button(choices, _("Use checked sliders"));
+    auto* all = button(choices, _("Select all"));
+    auto* clear = button(choices, _("Clear selection"));
+    auto* overwrite = new wxCheckBox(&dialog, wxID_ANY, _("Replace existing morphs"));
+    choices->Add(overwrite, 0, wxTOP, 8);
+    choices->Add(new wxStaticText(&dialog, wxID_ANY, _("Whole pieces, including masked vertices.")), 0, wxTOP, 5);
+    std::vector<std::string> names;
+    for (size_t i = 0; i < project->SliderCount(); i++)
+        if (!project->SliderZap(i) && !project->SliderUV(i) && !project->SliderClamp(i) && !project->SliderToggle(i)) {
+            names.push_back(project->GetSliderName(i));
+            sliders->Append(wxString::FromUTF8(names.back()));
+        }
+    active->Enable(editor.bEditSlider && std::find(names.begin(), names.end(), editor.activeSlider) != names.end());
+    auto* report = new wxTextCtrl(&dialog, wxID_ANY, "", wxDefaultPosition, dialog.FromDIP(wxSize(560, 155)),
+                                  wxTE_MULTILINE | wxTE_READONLY | wxHSCROLL);
+    layout->Add(report, 1, wxEXPAND | wxALL, 10);
+    auto* actions = new wxBoxSizer(wxHORIZONTAL);
+    auto* analyze = button(actions, _("Analyze"));
+    auto* apply = new wxButton(&dialog, wxID_OK, _("Apply"));
+    actions->Add(apply, 0, wxRIGHT, 5);
+    actions->Add(new wxButton(&dialog, wxID_CANCEL, _("Cancel")));
+    layout->Add(actions, 0, wxALIGN_RIGHT | wxALL, 10);
+
+    struct Target {
+        NiShape* shape;
+        std::vector<Vector3> points;
+        std::vector<size_t> groups;
+        MatTransform toLocal;
+    };
+    struct Batch {
+        std::string name;
+        std::vector<RigidMotion> motions;
+        std::vector<size_t> targets;
+    };
+    std::vector<Target> targets;
+    std::vector<Batch> plan;
+    size_t clearing = 0, poorFits = 0;
+    std::vector<int> anchors;
+    std::vector<Vector3> body;
+    std::vector<Triangle> surface;
+    NiShape* origin = nullptr;
+    MatTransform toGlobal;
+    ProjectOperations ops(*project, editor);
+    auto invalidate = [&]() {
+        plan.clear();
+        clearing = poorFits = 0;
+        apply->Disable();
+        report->ChangeValue(_("Analyze to review changes. One undo step per changed slider."));
+    };
+    auto showAnchors = [&]() {
+        invalidate();
+        wxString label = _("Source vertices:");
+        for (int a : anchors)
+            label += wxString::Format("  %d", a);
+        if (anchors.empty())
+            label = _("Pick pivot anchors before opening, use Auto, or load a preset.");
+        anchorLabel->SetLabel(label);
+        save->Enable(!anchors.empty());
+        analyze->Enable(!anchors.empty() && !targets.empty());
+        dialog.Layout();
+    };
+    auto geometry = [&](NiShape* shape, std::vector<Vector3>& points) {
+        points.clear();
+        if (!project->GetWorkNif()->GetVertsForShape(shape, points) || points.empty())
+            return false;
+        auto transform = project->GetWorkAnim()->GetTransformShapeToGlobal(shape);
+        for (auto& p : points)
+            p = transform.ApplyTransform(p);
+        return true;
+    };
+    auto updateSource = [&]() {
+        origin = sources[source->GetSelection()];
+        mode->Clear();
+        mode->Append(_("Move only"));
+        if (origin == ref) {
+            mode->Append(_("Move and rotate around anchor"));
+            mode->Append(_("Move and rotate using patch centroid"));
+        }
+        else
+            mode->Append(_("Copy rigid movement and rotation"));
+        mode->SetSelection(0);
+        targets.clear();
+        wxString details;
+        for (auto* shape : selected) {
+            if (shape == origin)
+                continue;
+            Target t{};
+            t.shape = shape;
+            t.toLocal = project->GetWorkAnim()->GetTransformGlobalToShape(shape);
+            if (!geometry(shape, t.points) || t.points.size() != shape->GetNumVertices()) {
+                targets.clear();
+                break;
+            }
+            details += wxString::FromUTF8(shape->name.get()) + "\n";
+            targets.push_back(std::move(t));
+        }
+        if (targets.empty())
+            targetsLabel->SetLabel(_("Select a target different from the source."));
+        else
+            targetsLabel->SetLabel(wxString::Format(_("Targets (%zu): "), targets.size()) + wxString::FromUTF8(targets.front().shape->name.get())
+                + (targets.size() > 1 ? _(" and others (hover for list)") : wxString()));
+        targetsLabel->SetToolTip(details);
+        toGlobal = project->GetWorkAnim()->GetTransformShapeToGlobal(origin);
+        surface.clear();
+        origin->GetTriangles(surface);
+        anchors.clear();
+        if (geometry(origin, body) && glView->GetOriginCount() <= 2)
+            for (size_t i = 0; i < glView->GetOriginCount(); i++) {
+                int id = glView->GetOriginVertex(i);
+                if (glView->GetOriginShape(i) != origin->name.get() || id < 0 || size_t(id) >= body.size()) {
+                    anchors.clear();
+                    break;
+                }
+                anchors.push_back(id);
+            }
+        single->Enable(!targets.empty() && !body.empty());
+        pair->Enable(single->IsEnabled());
+        load->Enable(!body.empty());
+        showAnchors();
+    };
+    auto selectSliders = [&](wxButton* which) {
+        invalidate();
+        for (size_t i = 0; i < names.size(); i++) {
+            auto it = sliderPanels.find(names[i]);
+            bool inView = it != sliderPanels.end() && it->second && it->second->sliderCheck->Get3StateValue() == wxCHK_CHECKED;
+            bool on = which == active ? names[i] == editor.activeSlider : which == checked ? inView : which == all;
+            sliders->Check(i, on);
+            if (on && which == active)
+                sliders->SetFirstItem(i);
+        }
+    };
+    for (auto* b : {active, checked, all, clear})
+        b->Bind(wxEVT_BUTTON, [&, b](wxCommandEvent&) { selectSliders(b); });
+    source->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { updateSource(); });
+    mode->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { invalidate(); });
+    overwrite->Bind(wxEVT_CHECKBOX, [&](wxCommandEvent&) { invalidate(); });
+    sliders->Bind(wxEVT_CHECKLISTBOX, [&](wxCommandEvent&) { invalidate(); });
+    for (auto* b : {single, pair})
+        b->Bind(wxEVT_BUTTON, [&, b](wxCommandEvent&) {
+            std::vector<Vector3> points;
+            for (auto& t : targets)
+                points.insert(points.end(), t.points.begin(), t.points.end());
+            anchors = DetectTransferAnchors(body, points, b == pair);
+            showAnchors();
+            report->ChangeValue(anchors.empty() ? _("No pair across X = 0. Try one anchor.") :
+                _("Auto selected source vertices nearest the target centers. These anchors apply only to this transfer."));
+        });
+    // Store the source and settings, leaving receiving shapes under user control.
+    const wxString filter = _("Slider Transfer presets (*.stanchors)|*.stanchors");
+    save->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+        wxFileDialog file(&dialog, _("Save transfer preset"), "", "", filter, wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+        if (file.ShowModal() != wxID_OK)
+            return;
+        TransferPreset preset;
+        preset.source = origin->name.get();
+        preset.reference = origin == ref;
+        preset.mode = mode->GetSelection();
+        preset.replace = overwrite->GetValue();
+        preset.anchors = "ST1 " + std::to_string(TransferTopology(body.size(), surface));
+        for (int id : anchors)
+            preset.anchors += " " + std::to_string(id);
+        for (size_t i = 0; i < names.size(); ++i)
+            if (sliders->IsChecked(i))
+                preset.sliders.insert(names[i]);
+        std::string data;
+        try {
+            data = preset.Encode();
+        }
+        catch (const nlohmann::json::exception&) {
+            wxMessageBox(_("Could not encode preset names as UTF-8."), title, wxOK, &dialog);
+            return;
+        }
+        wxTempFile out;
+        if (!TransferPreset::Decode(data) || !out.Open(file.GetPath()) || !out.Write(data.data(), data.size()) || !out.Commit()) {
+            wxMessageBox(_("Could not save the preset."), title, wxOK, &dialog);
+            return;
+        }
+        wxMessageBox(_("Saved transfer preset: ") + file.GetFilename() + "\n" + anchorLabel->GetLabel()
+            + wxString::Format(_("\nSelected sliders: %zu"), preset.sliders.size()), title, wxOK, &dialog);
+    });
+    load->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+        wxFileDialog file(&dialog, _("Load transfer preset"), "", "", filter, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+        if (file.ShowModal() != wxID_OK)
+            return;
+        wxFile in(file.GetPath());
+        auto length = in.IsOpened() ? in.Length() : -1;
+        if (length <= 0 || length > 1024 * 1024) {
+            wxMessageBox(_("Cannot read preset, file empty or larger than 1 MB: ") + file.GetPath(), title, wxOK, &dialog);
+            return;
+        }
+        std::string data(static_cast<size_t>(length), '\0');
+        if (in.Read(data.data(), data.size()) != length) {
+            wxMessageBox(_("Incomplete preset read: ") + file.GetPath(), title, wxOK, &dialog);
+            return;
+        }
+        auto preset = TransferPreset::Decode(data);
+        if (!preset) {
+            wxMessageBox(_("Invalid transfer preset. Settings unchanged."), title, wxOK, &dialog);
+            return;
+        }
+        const bool legacy = preset->source.empty();
+        int match = wxNOT_FOUND;
+        std::vector<int> ids;
+        for (size_t step = 0; step < sources.size(); ++step) {
+            size_t i = (source->GetSelection() + step) % sources.size();
+            auto* candidate = sources[i];
+            if (!legacy && (preset->source != candidate->name.get() || preset->reference != (candidate == ref)))
+                continue;
+            std::vector<nifly::Triangle> tris;
+            candidate->GetTriangles(tris);
+            auto found = ReadAnchorPreset(preset->anchors, candidate->GetNumVertices(), tris);
+            if (found.empty())
+                continue;
+            if (match != wxNOT_FOUND) {
+                wxMessageBox(_("Several sources match. Select the intended source first."), title, wxOK, &dialog);
+                return;
+            }
+            match = static_cast<int>(i);
+            ids = std::move(found);
+            if (candidate == origin)
+                break;
+        }
+        if (match == wxNOT_FOUND) {
+            wxMessageBox(_("No matching source and topology. Settings unchanged.\n") + wxString::FromUTF8(preset->source), title, wxOK, &dialog);
+            return;
+        }
+        if (sources[match] != origin) {
+            std::vector<Vector3> check;
+            if (!geometry(sources[match], check) || check.size() != sources[match]->GetNumVertices()
+                || (selected.size() == 1 && selected.front() == sources[match])) {
+                wxMessageBox(_("Choose a receiving shape different from the preset source."), title, wxOK, &dialog);
+                return;
+            }
+            source->SetSelection(match);
+            updateSource();
+        }
+        size_t restored = 0;
+        if (!legacy) {
+            mode->SetSelection(preset->mode);
+            overwrite->SetValue(preset->replace);
+            for (size_t i = 0; i < names.size(); ++i) {
+                bool on = preset->sliders.count(names[i]) != 0;
+                sliders->Check(i, on);
+                restored += on;
+            }
+        }
+        anchors = std::move(ids);
+        showAnchors();
+        wxString status = _("Loaded: ") + file.GetFilename() + " - " + source->GetStringSelection() + "\n";
+        if (legacy)
+            status += _("Legacy preset. Only anchors restored.\n");
+        else {
+            status += wxString::Format(_("Restored %zu of %zu sliders. "), restored, preset->sliders.size());
+            status += preset->replace ? _("Replace existing morphs ON.\n") : _("Replace existing morphs OFF.\n");
+        }
+        if (analyze->IsEnabled()) {
+            wxCommandEvent run(wxEVT_BUTTON, analyze->GetId());
+            run.SetEventObject(analyze);
+            analyze->GetEventHandler()->ProcessEvent(run);
+        }
+        report->ChangeValue(status + report->GetValue());
+        report->ShowPosition(0);
+    });
+    // Keep only the fitted motions and part assignments between Analyze and Apply.
+    // A dense per-slider copy of every variant would be expensive on large projects.
+    using Changes = std::unordered_map<uint16_t, Vector3>;
+    auto calculate = [&](const Batch& batch, const Target& t, Changes* changes, double& rms, bool& clears) {
+        if (!overwrite->GetValue() && project->SliderDataIsExternal(batch.name, t.shape))
+            return false;
+        std::vector<Vector3> previous;
+        if (!ops.GetSliderDeltas(t.shape, batch.name, previous).ok || previous.size() != t.points.size())
+            return false;
+        return TransferChanges(t.points, t.groups, batch.motions, t.toLocal, previous,
+                               overwrite->GetValue(), rms, clears, changes);
+    };
+    analyze->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+        invalidate();
+        wxBusyCursor busy;
+        std::vector<Vector3> pivots;
+        for (int id : anchors)
+            pivots.push_back(body[id]);
+        // Different NIF shapes can share one morph target. Editing either would
+        // also affect the other, including a possible master or unselected shape.
+        std::map<std::string, size_t> usage;
+        auto targetName = [&](NiShape* shape) {
+            const std::string name = shape->name.get();
+            std::string key = project->ShapeToTarget(name);
+            return key.empty() ? name : key;
+        };
+        for (auto* shape : sources)
+            usage[targetName(shape)]++;
+        std::vector<size_t> coverage(pivots.size());
+        wxString text;
+        for (auto& t : targets) {
+            if (usage[targetName(t.shape)] > 1) {
+                report->ChangeValue(wxString::FromUTF8(t.shape->name.get()) + _(": shared morph target. Assign a unique target before transferring."));
+                return;
+            }
+            std::vector<Triangle> triangles;
+            t.shape->GetTriangles(triangles);
+            if (!AssignTransferParts(t.points, triangles, pivots, t.groups, &coverage)) {
+                report->ChangeValue(wxString::FromUTF8(t.shape->name.get()) + _(": invalid target or anchor geometry."));
+                return;
+            }
+            text += wxString::FromUTF8(t.shape->name.get());
+            for (size_t k = 0; k < anchors.size(); k++)
+                text += wxString::Format(_("  Anchor %d: %zu vertices"), anchors[k], size_t(std::count(t.groups.begin(), t.groups.end(), k)));
+            text += "\n";
+        }
+        if (std::find(coverage.begin(), coverage.end(), 0) != coverage.end()) {
+            report->ChangeValue(_("Each anchor needs a piece somewhere in the selection. Select both sides or use one anchor."));
+            return;
+        }
+        size_t count = 0, requested = 0;
+        auto fitMode = origin != ref && mode->GetSelection() ? TransferMode::Centroid : static_cast<TransferMode>(mode->GetSelection());
+        for (size_t i = 0; i < names.size(); i++) {
+            if (!sliders->IsChecked(i))
+                continue;
+            requested++;
+            Batch batch;
+            batch.name = names[i];
+            std::vector<Vector3> delta;
+            if (!ops.GetSliderDeltas(origin, batch.name, delta).ok || delta.size() != body.size()) {
+                report->ChangeValue(wxString::FromUTF8(batch.name) + _(": could not read source morph."));
+                plan.clear();
+                return;
+            }
+            for (auto& d : delta)
+                d = toGlobal.ApplyTransformToDiff(d);
+            if (std::all_of(delta.begin(), delta.end(), [](const Vector3& d) { return d.IsZero(true); }))
+                continue;
+            if (!FitTransfer(body, surface, delta, anchors, fitMode, origin != ref, batch.motions)) {
+                text += wxString::FromUTF8(batch.name) + _(": could not fit source geometry.\n");
+                continue;
+            }
+            text += wxString::FromUTF8(batch.name) + "\n";
+            for (size_t k = 0; k < anchors.size(); k++) {
+                auto& f = batch.motions[k].fit;
+                text += wxString::Format(_("  Anchor %d: %zu samples, RMS %.5f, maximum %.5f\n"), anchors[k], f.samples, f.rms, f.maximum);
+            }
+            bool review = std::any_of(batch.motions.begin(), batch.motions.end(),
+                                      [](const RigidMotion& m) { return m.fit.NeedsReview(); });
+            if (review)
+                text += _("  Check fit: RMS error exceeds 25% of source movement.\n");
+            for (size_t j = 0; j < targets.size(); j++) {
+                double rms;
+                bool clears;
+                if (!calculate(batch, targets[j], nullptr, rms, clears))
+                    continue;
+                if (clears) {
+                    clearing++;
+                    text += _("  CLEAR existing morph: ");
+                }
+                batch.targets.push_back(j);
+                count++;
+                text += "  " + wxString::FromUTF8(targets[j].shape->name.get()) + wxString::Format(_("  RMS change %.5f NIF units\n"), rms);
+            }
+            if (!batch.targets.empty()) {
+                poorFits += review;
+                plan.push_back(std::move(batch));
+            }
+        }
+        wxString summary = wxString::Format(_("Changes: %zu across %zu sliders. Skipped: %zu.\n"), count, plan.size(), requested * targets.size() - count);
+        if (clearing)
+            summary += wxString::Format(_("Stationary targets: %zu existing morphs will be cleared.\n"), clearing);
+        if (poorFits)
+            summary += wxString::Format(_("Review %zu sliders with high fitting error before applying.\n"), poorFits);
+        if (!requested)
+            summary += _("Choose at least one position slider.\n");
+        else if (!overwrite->GetValue())
+            summary += _("Existing and linked morphs are protected. Empty or unchanged transfers are skipped.\n");
+        if (plan.size() > 40)
+            summary += _("Only the last 40 sliders can be undone. Save a copy first.\n");
+        report->ChangeValue(summary + text);
+        report->ShowPosition(0);
+        apply->Enable(!plan.empty());
+    });
+    updateSource();
+    selectSliders(editor.bEditSlider ? (active->IsEnabled() ? active : clear) : checked);
+    dialog.SetSizerAndFit(layout);
+    if (dialog.ShowModal() != wxID_OK || !apply->IsEnabled() || plan.empty())
+        return;
+
+    size_t external = 0;
+    for (auto& batch : plan)
+        for (size_t j : batch.targets)
+            if (project->SliderDataIsExternal(batch.name, targets[j].shape))
+                external++;
+    if (clearing || poorFits || external || plan.size() > 40 || (overwrite->GetValue() && (targets.size() > 1 || plan.size() > 1))) {
+        wxString message = wxString::Format(_("Apply changes to %zu sliders? Each changed slider uses one undo step."), plan.size());
+        if (poorFits)
+            message += wxString::Format(_("\n%zu sliders have RMS fit error above 25%% of source movement. Check the fit before saving."), poorFits);
+        if (clearing)
+            message += wxString::Format(_("\n%zu existing morphs will be cleared because the target is stationary."), clearing);
+        if (overwrite->GetValue())
+            message += _("\nExisting target morphs listed in the analysis will be replaced.");
+        if (external)
+            message += wxString::Format(_("\n%zu linked morphs will become local copies. Undo restores movement but does not restore links."), external);
+        if (plan.size() > 40)
+            message += _("\nOnly the last 40 steps can be undone.");
+        if (wxMessageBox(message, title, wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES)
+            return;
+    }
+    RefreshFlags refresh = RefreshFlags::None;
+    wxString failure;
+    {
+        wxBusyCursor busy;
+        for (auto& batch : plan) {
+            auto undo = std::make_unique<UndoStateProject>();
+            for (size_t j : batch.targets) {
+                auto& t = targets[j];
+                Changes changes;
+                double rms;
+                bool clears;
+                if (!calculate(batch, t, &changes, rms, clears)) {
+                    failure = _("Target data changed. Analyze again.");
+                    break;
+                }
+                if (project->SliderDataIsExternal(batch.name, t.shape) && project->EnsureSliderDataLocal(batch.name, t.shape).empty()) {
+                    failure = _("Could not make linked slider data local.");
+                    break;
+                }
+                auto result = ops.ChangeSliderDeltas(t.shape, batch.name, changes, *undo);
+                if (!result.ok) {
+                    failure = wxString::FromUTF8(result.error);
+                    break;
+                }
+                refresh |= result.refresh;
+            }
+            if (!undo->usss.empty())
+                glView->GetUndoHistory()->PushState(std::move(undo));
+            if (!failure.empty())
+                break;
+        }
+    }
+    ApplyRefresh(refresh);
+    UpdateUndoTools();
+    if (external)
+        HighlightSliderData();
+    if (!failure.empty())
+        wxMessageBox(failure + _("\nTransfer stopped. Check completed changes before saving."), title, wxOK | wxICON_WARNING, this);
+}
+
 void OutfitStudioFrame::OnSliderRigidify(wxCommandEvent& WXUNUSED(event)) {
 	if (!ShapeSelectionCheck())
 		return;
@@ -1418,6 +1935,7 @@ void OutfitStudioFrame::ShowSliderProperties(const std::string& sliderName) {
 					d->btnSliderProp->SetName(sn + "|btnSliderProp");
 					d->btnMinus->SetName(sn + "|btnMinus");
 					d->btnPlus->SetName(sn + "|btnPlus");
+                    d->btnTransfer->SetName(sn + "|btnTransfer");
 					d->sliderCheck->SetName(sn + "|check");
 					d->sliderReadout->SetName(sn + "|readout");
 					d->sliderName->SetLabel(sn);

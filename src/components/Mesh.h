@@ -499,3 +499,14 @@ public:
 		return nifly::Vector3(gp.x, gp.y, gp.z);
 	}
 };
+
+
+struct MeshVertexAnchorRef {
+    Mesh* mesh = nullptr;
+    int vertexIndex = -1;
+};
+
+// Resolve an arithmetic centroid from mesh vertices after transforming each
+// anchor into model space. Returns false without changing center if any anchor
+// cannot be resolved.
+bool CalculateMeshVertexAnchorCentroid(const std::vector<MeshVertexAnchorRef>& anchors, nifly::Vector3& center);

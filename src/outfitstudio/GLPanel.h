@@ -49,7 +49,42 @@ public:
 
 	void AddMeshFromNif(nifly::NifFile* nif, const std::string& shapeName);
 
-	void RenameShape(const std::string& shapeName, const std::string& newShapeName) { gls.RenameMesh(shapeName, newShapeName); }
+    void RenameShape(const std::string& shapeName, const std::string& newShapeName) {
+        for (auto& anchor : attachedPivotAnchors) {
+            if (anchor.shapeName == shapeName)
+                anchor.shapeName = newShapeName;
+        }
+        for (auto& anchor : pendingPivotAnchors) {
+            if (anchor.shapeName == shapeName)
+                anchor.shapeName = newShapeName;
+        }
+        gls.RenameMesh(shapeName, newShapeName);
+        UpdateAttachedPivot();
+    }
+
+    void BeginPivotAnchorCapture();
+    void SetNormalOrientation(bool enabled) { normalOrientation = enabled; UpdateAttachedPivot(); }
+    void SetShowOriginAxes(bool enabled) { showOriginAxes = enabled; UpdateAttachedPivot(); }
+    void SetIndividualOrigins(bool enabled);
+    void ClearPivotAnchors();
+    void CancelPivotAnchorCapture();
+    bool IsPivotAnchorCaptureActive() const { return pivotAnchorCaptureActive; }
+    bool UsesIndividualOrigins() const { return individualOrigins; }
+    bool HasPivotAnchors() const { return !attachedPivotAnchors.empty(); }
+    size_t GetOriginCount() const { return attachedPivotAnchors.size(); }
+    int GetSelectedOrigin() const { return selectedPivotAnchorIndex; }
+    const std::string& GetOriginShape(size_t i) const { return attachedPivotAnchors.at(i).shapeName; }
+    int GetOriginVertex(size_t i) const { return attachedPivotAnchors.at(i).vertexIndex; }
+    float GetOriginRadius(size_t i) const { return attachedPivotAnchors.at(i).radius; }
+    void SelectOrigin(int index);
+    void SetSelectedPivotAnchorRadius(float radius);
+    void SetPivotMarkerTransparency(float transparency);
+    float GetPivotMarkerTransparency() const { return pivotMarkerTransparency; }
+    void InvalidatePivotAnchorsForShape(const std::string& shapeName);
+    void ClearAttachedPivot();
+    void MarkAttachedPivotDirty(const std::string& shapeName);
+    void BeginAttachedPivotUpdate();
+    void EndAttachedPivotUpdate();
 
 	void SetMeshTextures(const std::string& shapeName,
 						 const std::vector<std::string>& textureFiles,
@@ -65,7 +100,8 @@ public:
 							bool updateBVH = true,
 							bool recalcNormals = true,
 							bool render = true,
-							std::vector<nifly::Vector2>* uvs = nullptr);
+                            std::vector<nifly::Vector2>* uvs = nullptr,
+                            bool refreshAttachedPivot = true);
 	void RecalculateMeshBVH(const std::string& shapeName);
 
 	void ShowShape(const std::string& shapeName, bool show = true);
@@ -148,6 +184,7 @@ public:
 	void ShowRotationCenter(bool show = true);
 
 	void ShowTransformTool(bool show = true);
+    void UpdateAttachedPivot();
 	void UpdateTransformCenter();
 	void UpdateTransformTool();
 
@@ -340,6 +377,23 @@ public:
 	void SetHoverBone(const std::string& bone);
 
 private:
+    struct PivotAnchor {
+        std::string shapeName;
+        int vertexIndex = -1;
+        float radius = 0.0f;
+    };
+
+    bool ResolveAttachedPivotCenter(nifly::Vector3& center);
+    bool ResolvePivotAnchorCenter(const std::vector<PivotAnchor>& anchors, nifly::Vector3& center);
+    void UpdateAttachedPivotMarkers(const nifly::Vector3& center);
+    void ClearAttachedPivotMarkers();
+    bool CapturePivotAnchor(const wxPoint& screenPos);
+    void CommitPivotAnchorCapture();
+    bool StartPivotAnchorInteraction(const wxPoint& screenPos);
+    void UpdatePivotAnchorRadius(const wxPoint& screenPos);
+    void EndPivotAnchorRadiusDrag();
+    void InvalidateAttachedPivot();
+
 	void OnShown();
 	void OnPaint(wxPaintEvent& event);
 	void OnSize(wxSizeEvent& event);
@@ -379,6 +433,26 @@ private:
 
 	std::unique_ptr<wxGLContext> context;
 
+    std::vector<PivotAnchor> attachedPivotAnchors;
+    std::vector<PivotAnchor> pendingPivotAnchors;
+    bool individualOrigins = false;
+    bool normalOrientation = false;
+    bool showOriginAxes = false;
+    GizmoFrame gizmoFrame;
+    std::vector<GizmoFrame> anchorFrames;
+    void UpdateOriginFrames();
+    bool pivotAnchorCaptureActive = false;
+    bool isCapturingPivotAnchor = false;
+    bool isSelectingPivotAnchor = false;
+    bool isAdjustingPivotAnchorRadius = false;
+    int selectedPivotAnchorIndex = -1;
+    nifly::Vector3 pivotAnchorRadiusDragOrigin;
+    nifly::Vector3 pivotAnchorRadiusDragNormal;
+    float pivotAnchorRadiusDragPlaneDist = 0.0f;
+    float pivotMarkerTransparency = 0.5f;
+    size_t attachedPivotMarkerCount = 0;
+    bool attachedPivotDirty = false;
+    int attachedPivotUpdateDepth = 0;
 	std::string hoverHighlightName;
 	// Bone under the cursor while bones are shown, highlighted in the viewport
 	std::string hoverBone;

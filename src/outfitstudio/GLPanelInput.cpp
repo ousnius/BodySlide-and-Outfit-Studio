@@ -23,6 +23,17 @@ See the included LICENSE file
 using namespace nifly;
 
 void wxGLPanel::OnKeys(wxKeyEvent& event) {
+    if (pivotAnchorCaptureActive && !event.HasAnyModifiers()) {
+        if (event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER) {
+            CommitPivotAnchorCapture();
+            return;
+        }
+        if (event.GetKeyCode() == WXK_ESCAPE) {
+            CancelPivotAnchorCapture();
+            return;
+        }
+    }
+
 	// No editing shortcuts while an animation is playing.
 	if (os && os->animation->IsPlaying()) {
 		event.Skip();
@@ -306,7 +317,13 @@ void wxGLPanel::OnMouseMove(wxMouseEvent& event) {
 
 	if (lbuttonDown || isMovingVertex || isSlidingEdge) {
 		isLDragging = true;
-		if (isPhysicsGrabbing) {
+        if (isAdjustingPivotAnchorRadius) {
+            UpdatePivotAnchorRadius(event.GetPosition());
+        }
+        else if (isSelectingPivotAnchor) {
+            // A marker click selects the origin; it does not pan the viewport.
+        }
+        else if (isPhysicsGrabbing) {
 			UpdatePhysicsGrab(event.GetPosition());
 		}
 		else if (isTransforming) {
@@ -472,6 +489,15 @@ void wxGLPanel::OnLeftDown(wxMouseEvent& event) {
 	if (os && os->animation->IsPlaying())
 		return;
 
+    if (pivotAnchorCaptureActive) {
+        isCapturingPivotAnchor = true;
+        CapturePivotAnchor(event.GetPosition());
+        return;
+    }
+
+    if (activeTool == ToolID::OriginRadius && StartPivotAnchorInteraction(event.GetPosition()))
+        return;
+
 	// A grab feeds the running simulation and never touches the mesh data, so
 	// while it is armed it takes the click ahead of the editing tools. Missing
 	// the simulated mesh leaves the click to them as if it were not.
@@ -574,12 +600,37 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 	if (GetCapture() == this)
 		ReleaseMouse();
 
+    if (isCapturingPivotAnchor) {
+        isCapturingPivotAnchor = false;
+        lbuttonDown = false;
+        isLDragging = false;
+        gls.RenderOneFrame();
+        return;
+    }
+
+    if (isAdjustingPivotAnchorRadius) {
+        EndPivotAnchorRadiusDrag();
+        lbuttonDown = false;
+        isLDragging = false;
+        gls.RenderOneFrame();
+        return;
+    }
+
+    if (isSelectingPivotAnchor) {
+        isSelectingPivotAnchor = false;
+        lbuttonDown = false;
+        isLDragging = false;
+        os->PopupBrushSettings(os->brushSettings);
+        gls.RenderOneFrame();
+        return;
+    }
+
 	// OnLeftDown bails out during playback, so none of the edit states below can
 	// be set; only the click-to-select path would still run, and it would pick
 	// against the mesh BVHs that playback leaves stale.
 	const bool playing = os && os->animation->IsPlaying();
 
-	if (!playing && !isLDragging && !isPainting && !isPhysicsGrabbing && !isPickingBone && activeTool == ToolID::Select) {
+    if (!playing && !isLDragging && !isTransforming && !isPainting && !isPhysicsGrabbing && !isPickingBone && activeTool == ToolID::Select) {
 		int x, y;
 		event.GetPosition(&x, &y);
 
@@ -627,6 +678,7 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 	if (isTransforming) {
 		EndTransform();
 		isTransforming = false;
+        UpdateAttachedPivot();
 	}
 
 	if (isMovingPivot) {
@@ -645,6 +697,13 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 }
 
 void wxGLPanel::OnCaptureLost(wxMouseCaptureLostEvent& WXUNUSED(event)) {
+    if (isCapturingPivotAnchor) {
+        isCapturingPivotAnchor = false;
+        lbuttonDown = false;
+    }
+    if (isAdjustingPivotAnchorRadius)
+        EndPivotAnchorRadiusDrag();
+    isSelectingPivotAnchor = false;
 	if (isPhysicsGrabbing)
 		EndPhysicsGrab();
 
@@ -676,6 +735,7 @@ void wxGLPanel::OnCaptureLost(wxMouseCaptureLostEvent& WXUNUSED(event)) {
 	if (isTransforming) {
 		EndTransform();
 		isTransforming = false;
+        UpdateAttachedPivot();
 	}
 
 	if (isMovingPivot) {

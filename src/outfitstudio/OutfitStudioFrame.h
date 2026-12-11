@@ -54,6 +54,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <wx/srchctrl.h>
 #include <wx/stdpaths.h>
 #include <wx/stopwatch.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
 #include <wx/timer.h>
 #include <wx/tokenzr.h>
 #include <wx/treectrl.h>
@@ -466,6 +468,8 @@ private:
 
 
 	void OnMenuItem(wxCommandEvent& event);
+    void OnEditPivotAnchors(wxCommandEvent& event);
+    void OnClearPivotAnchors(wxCommandEvent& event);
 	void OnPackProjects(wxCommandEvent& event);
 	void OnSettings(wxCommandEvent& event);
 	void OnMcpServer(wxCommandEvent& event);
@@ -657,6 +661,7 @@ private:
 	void OnNewCombinedSlider(wxCommandEvent& event);
 	void OnSliderClone(wxCommandEvent& event);
 	void OnSliderNegate(wxCommandEvent& event);
+    void OnSliderTransfer(wxCommandEvent& event);
 	void OnSliderRigidify(wxCommandEvent& event);
 	void OnMaskAffected(wxCommandEvent& event);
 	void OnClearSlider(wxCommandEvent& event);
@@ -806,6 +811,7 @@ public:
 	// Re-lays out the bottom panel, capping the scrolled tool area so the
 	// slider list below it keeps its room no matter how many panes are open.
 	void UpdateToolScrollLayout();
+    void UpdatePivotAnchorTools(bool editing, bool committed);
 	void ApplyPose();
 	// Called after a bone/node transform is applied, to re-enable the
 	// transform tool on the bones tab and refresh the bone tree icons so
