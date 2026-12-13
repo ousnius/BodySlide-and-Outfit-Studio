@@ -23,6 +23,8 @@ See the included LICENSE file
 #include "components/MeshAnalysis.h"
 #include <wx/choice.h>
 #include <wx/checklst.h>
+#include <wx/wupdlock.h>
+#include <numeric>
 #include <wx/file.h>
 #include <wx/display.h>
 #include <algorithm>
@@ -1039,16 +1041,51 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
 
     std::vector<SliderTransferTarget> targets;
     std::vector<SliderTransferBatch> plan;
-    size_t clearing = 0, poorFits = 0;
+    size_t clearing = 0;
+    struct FitWarning {
+        size_t index;
+        double ratio;
+    };
+    std::vector<FitWarning> warnings;
+    // Keep project order for analysis, presets and undo. Only the checklist moves.
+    std::vector<size_t> rowFor(names.size());
+    std::iota(rowFor.begin(), rowFor.end(), 0);
+    auto rebuildChecklist = [&]() {
+        wxWindowUpdateLocker lock(sliders);
+        std::vector<bool> selected(names.size()), flagged(names.size());
+        for (size_t i = 0; i < names.size(); ++i)
+            selected[i] = sliders->IsChecked(rowFor[i]);
+        sliders->Clear();
+        auto append = [&](size_t i) {
+            wxString label = wxString::FromUTF8(names[i]);
+            if (flagged[i])
+                label += L"  \u26A0";
+            rowFor[i] = sliders->Append(label);
+            sliders->Check(rowFor[i], selected[i]);
+        };
+        for (const auto& warning : warnings) {
+            flagged[warning.index] = true;
+            append(warning.index);
+        }
+        for (size_t i = 0; i < names.size(); ++i)
+            if (!flagged[i])
+                append(i);
+        if (!names.empty())
+            sliders->SetFirstItem(0);
+    };
     std::vector<int> anchors;
     std::vector<Vector3> body;
     std::vector<Triangle> surface;
     NiShape* origin = nullptr;
     MatTransform toGlobal;
     ProjectOperations ops(*project, editor);
-    auto invalidate = [&]() {
+    auto invalidate = [&](bool keepRows = false) {
         plan.clear();
-        clearing = poorFits = 0;
+        clearing = 0;
+        if (!keepRows && !warnings.empty()) {
+            warnings.clear();
+            rebuildChecklist();
+        }
         apply->Disable();
         report->ChangeValue(_("Analyze to review changes. One undo step per changed slider."));
     };
@@ -1121,9 +1158,9 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             auto it = sliderPanels.find(names[i]);
             bool inView = it != sliderPanels.end() && it->second && it->second->sliderCheck->Get3StateValue() == wxCHK_CHECKED;
             bool on = which == active ? names[i] == editor.activeSlider : which == checked ? inView : which == all;
-            sliders->Check(i, on);
+            sliders->Check(rowFor[i], on);
             if (on && which == active)
-                sliders->SetFirstItem(i);
+                sliders->SetFirstItem(rowFor[i]);
         }
     };
     for (auto* b : {active, checked, all, clear})
@@ -1131,7 +1168,8 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
     source->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { updateSource(); });
     mode->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { invalidate(); });
     overwrite->Bind(wxEVT_CHECKBOX, [&](wxCommandEvent&) { invalidate(); });
-    sliders->Bind(wxEVT_CHECKLISTBOX, [&](wxCommandEvent&) { invalidate(); });
+    // Keep rows stationary while the user unchecks several flagged sliders.
+    sliders->Bind(wxEVT_CHECKLISTBOX, [&](wxCommandEvent&) { invalidate(true); });
     for (auto* b : {single, pair})
         b->Bind(wxEVT_BUTTON, [&, b](wxCommandEvent&) {
             std::vector<Vector3> points;
@@ -1157,7 +1195,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         for (int id : anchors)
             preset.anchors += " " + std::to_string(id);
         for (size_t i = 0; i < names.size(); ++i)
-            if (sliders->IsChecked(i))
+            if (sliders->IsChecked(rowFor[i]))
                 preset.sliders.insert(names[i]);
         std::string data;
         try {
@@ -1237,7 +1275,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             overwrite->SetValue(preset->replace);
             for (size_t i = 0; i < names.size(); ++i) {
                 bool on = preset->sliders.count(names[i]) != 0;
-                sliders->Check(i, on);
+                sliders->Check(rowFor[i], on);
                 restored += on;
             }
         }
@@ -1290,7 +1328,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         TransferSource geometry(body, surface, anchors, origin != ref);
         auto fitMode = origin != ref && mode->GetSelection() ? TransferMode::Centroid : static_cast<TransferMode>(mode->GetSelection());
         for (size_t i = 0; i < names.size(); i++) {
-            if (!sliders->IsChecked(i))
+            if (!sliders->IsChecked(rowFor[i]))
                 continue;
             requested++;
             SliderTransferBatch batch;
@@ -1325,7 +1363,15 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
                 text += "  " + wxString::FromUTF8(targets[j].shape->name.get()) + wxString::Format(_("  RMS change %.5f NIF units\n"), match.rms);
             }
             if (!batch.targets.empty()) {
-                poorFits += batch.needsReview;
+                if (batch.needsReview) {
+                    double worst = 0;
+                    for (const auto& motion : batch.motions) {
+                        const auto& fit = motion.fit;
+                        if (fit.NeedsReview())
+                            worst = std::max(worst, fit.motionRms > 0 ? fit.rms / fit.motionRms : HUGE_VAL);
+                    }
+                    warnings.push_back({i, worst});
+                }
                 plan.push_back(std::move(batch));
             }
         }
@@ -1333,13 +1379,14 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         if (!validation.ok) {
             report->ChangeValue(wxString::FromUTF8(validation.error));
             plan.clear();
+            warnings.clear();
             return;
         }
         wxString summary = wxString::Format(_("Changes: %zu across %zu sliders. Skipped: %zu.\n"), count, plan.size(), requested * targets.size() - count);
         if (clearing)
             summary += wxString::Format(_("Existing movement will be cleared in %zu stationary anchor groups.\n"), clearing);
-        if (poorFits)
-            summary += wxString::Format(_("Review %zu sliders with high fitting error before applying.\n"), poorFits);
+        if (!warnings.empty())
+            summary += wxString::Format(_("Review %zu sliders with high fitting error before applying.\n"), warnings.size());
         if (!requested)
             summary += _("Choose at least one position slider.\n");
         else if (!overwrite->GetValue())
@@ -1348,6 +1395,19 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             summary += _("Rotation preserves shape at 100%. Intermediate or combined sliders can distort rigid pieces.\n");
         if (plan.size() > 40)
             summary += _("Only the last 40 sliders can be undone. Save a copy first.\n");
+        if (!warnings.empty()) {
+            std::stable_sort(warnings.begin(), warnings.end(), [](const FitWarning& a, const FitWarning& b) {
+                return a.ratio > b.ratio;
+            });
+            summary += _("\nHigh fitting error (worst anchor, RMS relative to source movement):\n");
+            for (const auto& warning : warnings) {
+                summary += "  " + wxString::FromUTF8(names[warning.index]);
+                summary += std::isfinite(warning.ratio) ? wxString::Format("  %.2f%%\n", 100 * warning.ratio)
+                                                       : _("  No source movement\n");
+            }
+            summary += "\n";
+            rebuildChecklist();
+        }
         report->ChangeValue(summary + text);
         report->ShowPosition(0);
         apply->Enable(!plan.empty());
@@ -1369,10 +1429,10 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         for (const auto& match : batch.targets)
             if (project->SliderDataIsExternal(batch.name, targets[match.index].shape))
                 external++;
-    if (clearing || poorFits || external || plan.size() > 40 || (overwrite->GetValue() && (targets.size() > 1 || plan.size() > 1))) {
+    if (clearing || !warnings.empty() || external || plan.size() > 40 || (overwrite->GetValue() && (targets.size() > 1 || plan.size() > 1))) {
         wxString message = wxString::Format(_("Apply changes to %zu sliders? Each changed slider uses one undo step."), plan.size());
-        if (poorFits)
-            message += wxString::Format(_("\n%zu sliders have RMS fit error above 25%% of source movement. Check the fit before saving."), poorFits);
+        if (!warnings.empty())
+            message += wxString::Format(_("\n%zu sliders have RMS fit error above 25%% of source movement. Check the fit before saving."), warnings.size());
         if (clearing)
             message += wxString::Format(_("\nExisting movement will be cleared in %zu stationary anchor groups."), clearing);
         if (overwrite->GetValue())
