@@ -1424,9 +1424,9 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
                     // The change has already been written. Restore the touched vertices
                     // before discarding its undo state, otherwise this receiver would
                     // be left modified without a usable undo record.
-                    NiShape* currentShape = project->GetWorkNif()->FindBlockByName<NiShape>(state.shapeName);
-                    if (!currentShape || currentShape != t.shape ||
-                        static_cast<size_t>(currentShape->GetNumVertices()) != state.transferVertexCount) {
+                    const auto& workShapes = project->GetWorkNif()->GetShapes();
+                    if (!t.shape || std::find(workShapes.begin(), workShapes.end(), t.shape) == workShapes.end() ||
+                        static_cast<size_t>(t.shape->GetNumVertices()) != state.transferVertexCount) {
                         failure = _("Could not verify the target slider data after a topology change. Automatic restoration was skipped; do not save until the receiver has been inspected.");
                         break;
                     }
@@ -1438,7 +1438,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
                             restore[static_cast<uint16_t>(vertex)] = state.TransferValueBefore(vertex);
                     }
 
-                    OpResult rollback = ops.SetSliderDeltas(currentShape, batch.name, restore, false);
+                    OpResult rollback = ops.SetSliderDeltas(t.shape, batch.name, restore, false);
                     refresh |= rollback.refresh;
                     if (rollback.ok) {
                         undo->usss.pop_back();
