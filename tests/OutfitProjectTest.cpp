@@ -3232,3 +3232,47 @@ TEST_CASE("Mirrored individual origins apply symmetric transforms across differe
     checkTransform(0, {2,0,0}, {3,0,0}, {4,0,0}, {3,1,0}, {-3,1,0}, oneOrigin, 0);
     checkTransform(1, {2,0,0}, {3,0,0}, {2+c,c,0}, {2-c,c,0}, {-2+c,c,0}, oneOrigin, 0);
 }
+
+TEST_CASE("Failed transfer verification can restore touched slider values from its sparse baseline", "[TransferHistory]") {
+    ProjectFixture f;
+
+    TargetDataDiffs initial;
+    initial[0] = {0,0.25f,0};
+    initial[3] = {0,0.5f,0};
+    f.project.SetSliderFromDiff("Grow", f.skirt, initial);
+
+    std::vector<Vector3> before;
+    REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", before).ok);
+
+    TargetDataDiffs changes;
+    changes[0] = {0,0.1f,0};
+    changes[1] = {0,0.2f,0};
+    UndoStateProject transferUndo;
+    REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, "Grow", changes, transferUndo).ok);
+    REQUIRE(transferUndo.usss.size() == 1);
+
+    UndoStateShape& state = transferUndo.usss.back();
+    state.SetTransferBaseline(before);
+    REQUIRE(state.sparseTransferBefore.size() == 1);
+
+    TargetDataDiffs corrupt;
+    corrupt[0] = {0,0.99f,0};
+    REQUIRE(f.ops.SetSliderDeltas(f.skirt, "Grow", corrupt, false).ok);
+    CHECK_FALSE(f.ops.TransferStateMatches(state, "Grow", true));
+
+    TargetDataDiffs restore;
+    for (const auto& diff : state.restDiffs) {
+        const int vertex = diff.first;
+        if (vertex >= 0 && static_cast<size_t>(vertex) < state.transferVertexCount)
+            restore[static_cast<uint16_t>(vertex)] = state.TransferValueBefore(vertex);
+    }
+    REQUIRE(f.ops.SetSliderDeltas(f.skirt, "Grow", restore, false).ok);
+    CHECK(f.ops.TransferStateMatches(state, "Grow", false));
+
+    std::vector<Vector3> after;
+    REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", after).ok);
+    REQUIRE(after.size() == before.size());
+    CHECK(after[0].IsNearlyEqualTo(before[0]));
+    CHECK(after[1].IsNearlyEqualTo(before[1]));
+    CHECK(after[3].IsNearlyEqualTo(before[3]));
+}
