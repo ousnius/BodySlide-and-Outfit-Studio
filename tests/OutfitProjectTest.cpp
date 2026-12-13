@@ -3162,3 +3162,67 @@ TEST_CASE("Transfer baselines choose sparse storage by retained prior values", "
     CHECK(state.TransferValueBefore(42) == before[42]);
     CHECK(state.TransferValueBefore(41).IsZero());
 }
+
+TEST_CASE("Mirrored individual origins apply symmetric transforms across differently transformed meshes", "[GizmoOrigins]") {
+    const std::vector<Vector3> modelPoints{{2,1,0}, {-2,1,0}};
+    Mesh a, b;
+    b.SetXformMeshToModel({{1,2,0}, nifly::RotVecToMat({0.2f,0.8f,-1.0f}), 1.25f});
+    const std::vector<Mesh*> meshes{&a, &b};
+    for (Mesh* mesh : meshes) {
+        mesh->nVerts = static_cast<int>(modelPoints.size());
+        mesh->verts = std::make_unique<Vector3[]>(modelPoints.size());
+        mesh->mask = std::make_unique<float[]>(modelPoints.size());
+        for (size_t i = 0; i < modelPoints.size(); ++i) {
+            mesh->verts[i] = mesh->TransformPosModelToMesh(modelPoints[i]);
+            mesh->mask[i] = 0.0f;
+        }
+    }
+
+    auto checkTransform = [&](int type, const Vector3& dragOrigin,
+                              const Vector3& expectedRight, const Vector3& expectedLeft) {
+        for (Mesh* mesh : meshes)
+            for (size_t i = 0; i < modelPoints.size(); ++i)
+                mesh->verts[i] = mesh->TransformPosModelToMesh(modelPoints[i]);
+
+        TB_XForm brush;
+        brush.setMirror(true);
+        brush.SetXFormType(type);
+        REQUIRE(brush.ConfigureIndividualOrigins({{{-2,0,0},2,{}}, {{2,0,0},2,{}}}, 1));
+
+        TweakPickInfo start{};
+        start.origin = {1,0,0};
+        start.center = {0,0,0};
+        start.normal = {0,0,1};
+        start.view = {1,0,0};
+
+        UndoStateProject undo;
+        undo.usss.resize(meshes.size());
+        brush.strokeInit(meshes, start, undo);
+
+        TweakPickInfo drag = start;
+        drag.origin = dragOrigin;
+        for (size_t i = 0; i < meshes.size(); ++i)
+            brush.brushAction(meshes[i], drag, nullptr, 0, undo.usss[i]);
+
+        for (Mesh* mesh : meshes) {
+            const Vector3 right = mesh->TransformPosMeshToModel(mesh->verts[0]);
+            const Vector3 left = mesh->TransformPosMeshToModel(mesh->verts[1]);
+            CHECK(right.x == Catch::Approx(expectedRight.x).margin(1e-5f));
+            CHECK(right.y == Catch::Approx(expectedRight.y).margin(1e-5f));
+            CHECK(right.z == Catch::Approx(expectedRight.z).margin(1e-5f));
+            CHECK(left.x == Catch::Approx(expectedLeft.x).margin(1e-5f));
+            CHECK(left.y == Catch::Approx(expectedLeft.y).margin(1e-5f));
+            CHECK(left.z == Catch::Approx(expectedLeft.z).margin(1e-5f));
+        }
+
+        for (size_t i = 0; i < meshes.size(); ++i)
+            brush.strokeEnd(meshes[i], undo.usss[i]);
+    };
+
+    // The selected right anchor moves right; its left counterpart mirrors it.
+    checkTransform(0, {2,0,0}, {3,1,0}, {-3,1,0});
+
+    // Each anchor rotates its own influence region while preserving X symmetry.
+    const float c = std::sqrt(0.5f);
+    checkTransform(1, {c,c,0}, {2-c,c,0}, {-2+c,c,0});
+}
