@@ -297,6 +297,10 @@ void PreviewPanel::OnShown() {
 	gls.SetStartingView(Vector3(0.0f, -5.0f, -15.0f), Vector3(15.0f, 0.0f, 0.0f), vpW, vpH, 65.0);
 	gls.SetVertexColors(true);
 
+	// No skin and hair tints. The real tint comes from the actor in game, and a tint color stored
+	// in the shape is often wrong (some Fallout 4 bodies render green with theirs).
+	gls.SetTints(false);
+
 	int ambient = Config.GetIntValue("Lights/Ambient");
 	int frontal = Config.GetIntValue("Lights/Frontal");
 
