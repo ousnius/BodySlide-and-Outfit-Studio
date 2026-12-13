@@ -320,8 +320,12 @@ public:
     TransferStatus PlanSliderTransfer(nifly::NiShape* source, const std::vector<nifly::Vector3>& body,
         const std::vector<nifly::Triangle>& surface, const nifly::MatTransform& toGlobal, const std::vector<int>& anchors,
         MeshAnalysis::TransferMode mode, const std::vector<SliderTransferTarget>& targets, bool replace, SliderTransferBatch& batch);
+    OpResult ValidateTransferWrites(const std::vector<SliderTransferBatch>& plan, const std::vector<SliderTransferTarget>& targets);
+    bool RemoveStaleTransferShapes(UndoStateProject& state, bool undo);
+    bool TransferStateMatches(const UndoStateShape& state, const std::string& slider, bool applied);
     bool CalculateSliderTransfer(const SliderTransferBatch& batch, const SliderTransferTarget& target, bool replace,
-        SliderTransferBatch::Match& match, std::unordered_map<uint16_t, nifly::Vector3>* changes = nullptr);
+        SliderTransferBatch::Match& match, std::unordered_map<uint16_t, nifly::Vector3>* changes = nullptr,
+        std::vector<nifly::Vector3>* before = nullptr);
 
 	// Replaces the deltas of the given vertices, or adds to them. Deltas are in NIF coordinates.
 	OpResult SetSliderDeltas(nifly::NiShape* shape, const std::string& sliderName, const std::unordered_map<uint16_t, nifly::Vector3>& deltas, bool add);

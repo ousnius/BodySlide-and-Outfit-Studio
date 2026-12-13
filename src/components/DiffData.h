@@ -68,6 +68,10 @@ public:
 	DiffDataSets(DiffDataSets&&) = default;
 	DiffDataSets& operator=(DiffDataSets&&) = default;
 
+	bool CanWriteSet(const std::string& set, const std::string& target) const {
+		auto it = namedSet.find(set);
+		return it == namedSet.end() || it->second.target == target;
+	}
 	inline bool TargetMatch(const std::string& set, const std::string& target);
 	void MoveToSet(const std::string& name, const std::string& target, std::unique_ptr<TargetDataDiffs>& inDiffData);
 	void LoadSet(const std::string& name, const std::string& target, const TargetDataDiffs& inDiffData);

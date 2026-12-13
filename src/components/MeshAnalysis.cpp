@@ -11,6 +11,7 @@ See the included LICENSE file
 #include <algorithm>
 #include <array>
 #include <cfloat>
+#include <charconv>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -893,9 +894,13 @@ std::vector<int> ReadAnchorPreset(const std::string& data, size_t count, const s
     if (!(input >> version >> hash) || version != "ST1" || hash != std::to_string(TransferTopology(count, triangles)))
         return {};
     std::vector<int> ids;
-    while (input >> std::ws && !input.eof()) {
+    std::string token;
+    while (input >> token) {
         int id;
-        if (!(input >> id) || id < 0 || size_t(id) >= count || ids.size() >= 2 || (!ids.empty() && id == ids.front()))
+        const auto end = token.data() + token.size();
+        const auto parsed = std::from_chars(token.data(), end, id);
+        if (token.front() == '-' || parsed.ec != std::errc{} || parsed.ptr != end ||
+            size_t(id) >= count || ids.size() >= 2 || (!ids.empty() && id == ids.front()))
             return {};
         ids.push_back(id);
     }

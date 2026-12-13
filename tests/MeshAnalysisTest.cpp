@@ -757,3 +757,11 @@ TEST_CASE("Origin radius picking covers gaps between samples and degenerate edge
     CHECK(OriginSegmentDistance({34,0}, {0,0}, {26,0}) == Catch::Approx(8.f));
     CHECK(OriginSegmentDistance({3,4}, {}, {}) == Catch::Approx(5.f));
 }
+
+TEST_CASE("Preset IDs must be separate unsigned decimal tokens", "[Transfer]") {
+    using namespace MeshAnalysis;
+    const auto header = "ST1 " + std::to_string(TransferTopology(10, {})) + " ";
+    for (auto ids : {"3+5", "3-0", "-0", "+3", "3.5", "3 4294967296"})
+        CHECK(ReadAnchorPreset(header + ids, 10, {}).empty());
+    CHECK(ReadAnchorPreset(header + "3\t5\r\n", 10, {}) == std::vector<int>{3,5});
+}

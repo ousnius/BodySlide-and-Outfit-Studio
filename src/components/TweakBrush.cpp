@@ -1221,6 +1221,15 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 	auto& startState = uss.pointStartState;
 	auto& endState = uss.pointEndState;
 
+    if (dv.IsZero()) {
+        // Restore the exact initial coordinates when dragging back to the start.
+        const int count = cache[m].nCachedPoints;
+        for (int p = 0; p < count; ++p)
+            endState[p] = m->verts[p] = startState[p];
+        m->QueueUpdate(Mesh::UpdateType::Position);
+        return;
+    }
+
     if (aligned)
         dv = activeFrame.ToLocal(dv);
     const bool modelSpace = aligned || useInfluenceOrigins || xformType == 2 || xformType == 3;

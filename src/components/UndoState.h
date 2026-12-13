@@ -93,6 +93,8 @@ struct UndoStateShape {
 	// used for pose-independent undo/redo (so changing the pose between
 	// the edit and the undo doesn't break the mesh).
 	std::unordered_map<int, nifly::Vector3> restDiffs;
+	// Only slider transfers need a baseline to detect edits outside undo history.
+	std::vector<nifly::Vector3> transferBefore;
 	// boneWeights is only meaningful for UndoType::Weight.
 	std::vector<UndoStateBoneWeights> boneWeights;
 	// delVerts, addVerts, delTris, and addTris are only meaningful for

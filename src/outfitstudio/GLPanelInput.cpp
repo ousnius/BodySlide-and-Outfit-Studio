@@ -320,8 +320,8 @@ void wxGLPanel::OnMouseMove(wxMouseEvent& event) {
         if (isAdjustingPivotAnchorRadius) {
             UpdatePivotAnchorRadius(event.GetPosition());
         }
-        else if (isSelectingPivotAnchor) {
-            // A marker click selects the origin; it does not pan the viewport.
+        else if (isSelectingPivotAnchor || rejectedTransform) {
+            // A click on a marker or disabled handle must not pan the viewport.
         }
         else if (isPhysicsGrabbing) {
 			UpdatePhysicsGrab(event.GetPosition());
@@ -483,6 +483,7 @@ void wxGLPanel::OnLeftDown(wxMouseEvent& event) {
 		CaptureMouse();
 
 	lbuttonDown = true;
+	rejectedTransform = false;
 
 	// No tool may start editing while an animation plays; the click still falls
 	// through to camera navigation.
@@ -510,9 +511,10 @@ void wxGLPanel::OnLeftDown(wxMouseEvent& event) {
 	}
 
 	if (transformMode) {
-		bool meshHit = StartTransform(event.GetPosition());
-		if (meshHit) {
-			isTransforming = true;
+		const auto result = StartTransform(event.GetPosition());
+		if (result != TransformStart::Miss) {
+			isTransforming = result == TransformStart::Started;
+			rejectedTransform = result == TransformStart::Rejected;
 			SetHoverBone(std::string());
 			return;
 		}
@@ -600,7 +602,8 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 	if (GetCapture() == this)
 		ReleaseMouse();
 
-    if (isCapturingPivotAnchor) {
+    if (isCapturingPivotAnchor || rejectedTransform) {
+        rejectedTransform = false;
         isCapturingPivotAnchor = false;
         lbuttonDown = false;
         isLDragging = false;
@@ -697,7 +700,8 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 }
 
 void wxGLPanel::OnCaptureLost(wxMouseCaptureLostEvent& WXUNUSED(event)) {
-    if (isCapturingPivotAnchor) {
+    if (isCapturingPivotAnchor || rejectedTransform) {
+        rejectedTransform = false;
         isCapturingPivotAnchor = false;
         lbuttonDown = false;
     }

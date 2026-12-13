@@ -67,14 +67,14 @@ void wxGLPanel::ApplyUndoState(UndoStateProject* usp, bool bUndo, bool bRender) 
 		case UndoType::BoneEdit: ApplyUndoBoneEdit(usp, bUndo); break;
 	}
 
-    if (usp->undoType == UndoType::VertexPosition) {
+    if (usp->undoType == UndoType::VertexPosition || usp->undoType == UndoType::Mirror) {
         for (const auto& uss : usp->usss)
             MarkAttachedPivotDirty(uss.shapeName);
     }
 
-    EndAttachedPivotUpdate();
+    const bool refreshed = EndAttachedPivotUpdate();
 
-	if (bRender) {
+	if (bRender && !refreshed) {
 		if (transformMode)
 			ShowTransformTool();
 		else
@@ -346,10 +346,26 @@ void wxGLPanel::UpdateAfterSkeletonUndo() {
 	os->SetPendingChanges();
 }
 
+bool wxGLPanel::PrepareTransferReplay(UndoStateProject& state, bool undo) {
+	if (state.usss.empty() || state.usss.front().transferBefore.empty())
+		return true;
+
+	ProjectOperations ops(*os->project, os->editor);
+	if (!ops.RemoveStaleTransferShapes(state, undo))
+		return true;
+	os->statusBar->SetStatusText(_("Skipped slider transfer data that changed outside undo history."), 0);
+	if (!state.usss.empty())
+		return true;
+	os->editor.undoHistory.DiscardStep(undo);
+	return false;
+}
+
 bool wxGLPanel::UndoStroke() {
 	UndoStateProject* curState = os->editor.undoHistory.GetCurState();
 	if (!curState)
 		return false;
+	if (!PrepareTransferReplay(*curState, true))
+		return true;
 	if (RestoreMode(curState))
 		return true;
 	if (!os->editor.undoHistory.BackStepHistory())
@@ -364,6 +380,8 @@ bool wxGLPanel::RedoStroke() {
 	UndoStateProject* curState = os->editor.undoHistory.GetNextState();
 	if (!curState)
 		return false;
+	if (!PrepareTransferReplay(*curState, false))
+		return true;
 	if (RestoreMode(curState))
 		return true;
 	if (!os->editor.undoHistory.ForwardStepHistory())

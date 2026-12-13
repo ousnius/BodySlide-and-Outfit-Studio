@@ -2605,12 +2605,23 @@ TEST_CASE("Transfer analysis and application agree without a dialog", "[OutfitPr
     CHECK(batch.targets.front().clearedGroups.empty());
     SliderTransferBatch::Match match{};
     std::unordered_map<uint16_t, Vector3> changes;
-    REQUIRE(f.ops.CalculateSliderTransfer(batch, target, false, match, &changes));
+    std::vector<Vector3> before;
+    REQUIRE(f.ops.CalculateSliderTransfer(batch, target, false, match, &changes, &before));
     CHECK(match.rms == Catch::Approx(batch.targets.front().rms));
     CHECK(changes.size() == target.points.size());
     UndoStateProject undo;
     REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, batch.name, changes, undo).ok);
     CHECK_FALSE(f.ops.CalculateSliderTransfer(batch, target, false, match));
+    REQUIRE(undo.usss.size() == 1);
+    auto& state = undo.usss.front();
+    state.transferBefore = before;
+    CHECK(f.ops.TransferStateMatches(state, batch.name, true));
+    f.ops.ApplyShapeEdits(undo, true);
+    CHECK(f.ops.TransferStateMatches(state, batch.name, false));
+    f.ops.ApplyShapeEdits(undo, false);
+    CHECK(f.ops.TransferStateMatches(state, batch.name, true));
+    REQUIRE(f.ops.SetSliderDeltas(f.skirt, batch.name, {{0,{0,0,0}}}, false).ok);
+    CHECK_FALSE(f.ops.TransferStateMatches(state, batch.name, true));
 }
 
 TEST_CASE("Split NIF targets share anchor coverage and undo stationary replacement", "[OutfitProject][Transfer]") {
@@ -2656,6 +2667,9 @@ TEST_CASE("Split NIF targets share anchor coverage and undo stationary replaceme
     CHECK(clearedGroups == std::vector<size_t>{1});
     REQUIRE(f.ops.ChangeSliderDeltas(right, "Grow", changes, step).ok);
     REQUIRE(step.usss.size() == 2);
+    step.usss[0].transferBefore = leftOld;
+    step.usss[1].transferBefore = rightOld;
+    REQUIRE_FALSE(f.ops.RemoveStaleTransferShapes(step, true));
     auto verify = [&](bool applied) {
         std::vector<Vector3> leftNow, rightNow;
         REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", leftNow).ok);
@@ -2672,6 +2686,14 @@ TEST_CASE("Split NIF targets share anchor coverage and undo stationary replaceme
     verify(false);
     f.ops.ApplyShapeEdits(step, false);
     verify(true);
+    REQUIRE(f.ops.SetSliderDeltas(right, "Grow", {{0,{0,0,5}}}, false).ok);
+    REQUIRE(f.ops.RemoveStaleTransferShapes(step, true));
+    REQUIRE(step.usss.size() == 1);
+    CHECK(step.usss.front().shapeName == f.skirt->name.get());
+    f.ops.ApplyShapeEdits(step, true);
+    std::vector<Vector3> unaffected;
+    REQUIRE(f.ops.GetSliderDeltas(right, "Grow", unaffected).ok);
+    CHECK(unaffected[0].z == Catch::Approx(5.f));
 }
 
 #ifdef USE_FBXSDK
@@ -2856,4 +2878,81 @@ TEST_CASE("Gizmo strokes ignore disabled anchors and singular input", "[GizmoOri
         update();
         CHECK(mesh.verts[1].y == Catch::Approx(3));
     }
+}
+
+TEST_CASE("Aligned gizmos near either X pole restore the exact stroke start", "[GizmoOrigins]") {
+    for (float x : {-1.f, 1.f}) {
+        for (float y : {0.00099f, 0.00101f}) {
+            const auto frame = FrameFromNormal({x,y,0});
+            CHECK(std::fabs(frame.x.dot(frame.z)) < 1e-7f);
+            CHECK(frame.ToModel(frame.ToLocal({0,10,0})).DistanceTo({0,10,0}) < 3e-6f);
+            Mesh mesh;
+            mesh.nVerts = 1;
+            mesh.verts = std::make_unique<Vector3[]>(1);
+            const Vector3 original{0,10,0};
+            mesh.verts[0] = original;
+            TB_XForm brush;
+            brush.setMirror(false);
+            brush.SetFrame(frame, true);
+            brush.SetXFormType(0);
+            UndoStateProject undo;
+            undo.usss.resize(1);
+            TweakPickInfo start{}, end{};
+            start.view = {1,0,0};
+            end.origin = frame.x;
+            brush.strokeInit({&mesh}, start, undo);
+            brush.brushAction(&mesh, end, nullptr, 0, undo.usss[0]);
+            REQUIRE(mesh.verts[0].DistanceTo(original) > 0.1f);
+            brush.brushAction(&mesh, start, nullptr, 0, undo.usss[0]);
+            CHECK((mesh.verts[0] - original).IsZero());
+            CHECK((undo.usss[0].pointEndState.at(0) - original).IsZero());
+        }
+    }
+}
+
+TEST_CASE("Transfer history preserves neighboring steps and follows renames", "[TransferHistory]") {
+    UndoHistory history;
+    auto* first = history.PushState();
+    first->sliderName = "Grow";
+    first->usss.resize(1);
+    first->usss.front().shapeName = "Skirt";
+    first->usss.front().transferBefore.resize(1);
+    history.PushState();
+    auto* last = history.PushState();
+    REQUIRE(history.BackStepHistory());
+    history.DiscardStep(true);
+    CHECK(history.GetCurState() == first);
+    CHECK(history.GetNextState() == last);
+    REQUIRE(history.BackStepHistory());
+    history.RenameTransferShape("Skirt", "Dress");
+    history.RenameTransferSlider("Grow", "Expand");
+    CHECK(history.GetNextState()->sliderName == "Expand");
+    CHECK(history.GetNextState()->usss.front().shapeName == "Dress");
+    history.DiscardStep(false);
+    CHECK_FALSE(history.CanUndo());
+    CHECK(history.GetNextState() == last);
+    REQUIRE(history.ForwardStepHistory());
+    history.DiscardStep(true);
+    CHECK_FALSE(history.CanUndo());
+    CHECK_FALSE(history.CanRedo());
+}
+
+TEST_CASE("Slider transfer rejects colliding storage before the first write", "[OutfitProject][Transfer]") {
+    ProjectFixture f;
+    f.project.AddEmptySlider("2Grow");
+    REQUIRE(f.project.ImportNIF(WriteGridNif(f.folder.path, "Skirt2.nif", "Skirt2", 2, 0), false) == 0);
+    SliderTransferTarget left, right;
+    left.shape = f.skirt;
+    right.shape = f.project.GetWorkNif()->FindBlockByName<NiShape>("Skirt2");
+    REQUIRE(right.shape);
+    SliderTransferBatch a, b;
+    a.name = "2Grow";
+    a.targets.push_back({0,0,{}});
+    b.name = "Grow";
+    b.targets.push_back({1,0,{}});
+    REQUIRE(f.ops.ValidateTransferWrites({a}, {left,right}).ok);
+    REQUIRE(f.ops.ValidateTransferWrites({b}, {left,right}).ok);
+    CHECK_FALSE(f.ops.ValidateTransferWrites({a,b}, {left,right}).ok);
+    REQUIRE(f.ops.SetSliderDeltas(left.shape, a.name, {{0,{0,1,0}}}, false).ok);
+    CHECK_FALSE(f.ops.ValidateTransferWrites({b}, {left,right}).ok);
 }

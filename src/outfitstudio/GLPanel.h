@@ -85,7 +85,7 @@ public:
     void ClearAttachedPivot();
     void MarkAttachedPivotDirty(const std::string& shapeName);
     void BeginAttachedPivotUpdate();
-    void EndAttachedPivotUpdate();
+    bool EndAttachedPivotUpdate();
 
 	void SetMeshTextures(const std::string& shapeName,
 						 const std::vector<std::string>& textureFiles,
@@ -132,7 +132,8 @@ public:
 	void UpdateBrushStroke(const wxPoint& screenPos);
 	void EndBrushStroke();
 
-	bool StartTransform(const wxPoint& screenPos);
+	enum class TransformStart { Miss, Rejected, Started };
+	TransformStart StartTransform(const wxPoint& screenPos);
 	void UpdateTransform(const wxPoint& screenPos);
 	void EndTransform();
 
@@ -179,12 +180,13 @@ public:
 
 	bool RestoreMode(UndoStateProject* usp);
 	void ApplyUndoState(UndoStateProject* usp, bool bUndo, bool bRender = true);
+	bool PrepareTransferReplay(UndoStateProject& state, bool undo);
 	bool UndoStroke();
 	bool RedoStroke();
 
 	void ShowRotationCenter(bool show = true);
 
-	void ShowTransformTool(bool show = true);
+	void ShowTransformTool(bool show = true, bool refreshFrames = true);
     void UpdateAttachedPivot();
 	void UpdateTransformCenter();
 	void UpdateTransformTool();
@@ -524,6 +526,7 @@ private:
 	ToolID lastTool = ToolID::Select;
 	bool isPainting = false;
 	bool isTransforming = false;
+	bool rejectedTransform = false;
 	bool isMovingPivot = false;
 	bool isSelecting = false;
 	bool isPickingVertex = false;

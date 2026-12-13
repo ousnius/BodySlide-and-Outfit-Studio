@@ -156,6 +156,7 @@ void OutfitStudioFrame::OnRenameShape(wxCommandEvent& WXUNUSED(event)) {
 	wxLogMessage("Renaming shape '%s' to '%s'.", shapeName, newShapeName);
 	project->RenameShape(activeItem->GetShape(), newShapeName);
 	glView->RenameShape(shapeName, newShapeName);
+	editor.undoHistory.RenameTransferShape(shapeName, newShapeName);
 
 	outfitShapes->SetItemText(activeItem->GetId(), wxString::FromUTF8(newShapeName));
 	SetPendingChanges();

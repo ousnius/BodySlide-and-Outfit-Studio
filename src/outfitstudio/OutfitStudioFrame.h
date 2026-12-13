@@ -383,7 +383,7 @@ public:
 	// shown to connect the hierarchy) get the add menu, adding children to them.
 	void ShowBoneContextMenu(const std::string& bone = std::string(), wxWindow* at = nullptr, const wxPoint& pos = wxDefaultPosition);
 
-	bool CheckEditableState();
+	bool CheckEditableState(bool meshTransform = false);
 
 	void HideSliderPanel(wxSliderPanel* sliderPanel);
 	void EnterSliderEdit(const std::string& sliderName = "");

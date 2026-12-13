@@ -244,11 +244,11 @@ void OutfitStudioFrame::ApplySliders(bool recalcBVH) {
 		UpdateLiveMesh(shape, recalcBVH, true);
 
 	physicsPreview->UpdateShapes();
-    glView->EndAttachedPivotUpdate();
+    const bool refreshed = glView->EndAttachedPivotUpdate();
 
 	bool tMode = glView->GetTransformMode();
 
-	if (tMode)
+	if (tMode && !refreshed)
 		glView->ShowTransformTool();
 
 	if (!tMode)
@@ -1337,6 +1337,12 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
                 plan.push_back(std::move(batch));
             }
         }
+        auto validation = ops.ValidateTransferWrites(plan, targets);
+        if (!validation.ok) {
+            report->ChangeValue(wxString::FromUTF8(validation.error));
+            plan.clear();
+            return;
+        }
         wxString summary = wxString::Format(_("Changes: %zu across %zu sliders. Skipped: %zu.\n"), count, plan.size(), requested * targets.size() - count);
         if (clearing)
             summary += wxString::Format(_("Existing movement will be cleared in %zu stationary anchor groups.\n"), clearing);
@@ -1384,6 +1390,11 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         if (wxMessageBox(message, title, wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES)
             return;
     }
+    auto validation = ops.ValidateTransferWrites(plan, targets);
+    if (!validation.ok) {
+        wxMessageBox(wxString::FromUTF8(validation.error), title, wxOK | wxICON_WARNING, this);
+        return;
+    }
     RefreshFlags refresh = RefreshFlags::None;
     wxString failure;
     {
@@ -1393,8 +1404,9 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             for (const auto& match : batch.targets) {
                 auto& t = targets[match.index];
                 std::unordered_map<uint16_t, Vector3> changes;
+                std::vector<Vector3> before;
                 SliderTransferBatch::Match current{match.index, 0, {}};
-                if (!ops.CalculateSliderTransfer(batch, t, overwrite->GetValue(), current, &changes)
+                if (!ops.CalculateSliderTransfer(batch, t, overwrite->GetValue(), current, &changes, &before)
                     || current.clearedGroups != match.clearedGroups) {
                     failure = _("Target data changed. Analyze again.");
                     break;
@@ -1403,12 +1415,22 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
                     failure = _("Could not make linked slider data local.");
                     break;
                 }
+                const size_t previousCount = undo->usss.size();
                 auto result = ops.ChangeSliderDeltas(t.shape, batch.name, changes, *undo);
                 if (!result.ok) {
                     failure = wxString::FromUTF8(result.error);
                     break;
                 }
                 refresh |= result.refresh;
+                if (undo->usss.size() == previousCount)
+                    continue;
+                auto& state = undo->usss.back();
+                state.transferBefore = std::move(before);
+                if (!ops.TransferStateMatches(state, batch.name, true)) {
+                    undo->usss.pop_back();
+                    failure = _("Could not verify the target slider data.");
+                    break;
+                }
             }
             if (!undo->usss.empty())
                 glView->GetUndoHistory()->PushState(std::move(undo));
@@ -1891,6 +1913,7 @@ void OutfitStudioFrame::ShowSliderProperties(const std::string& sliderName) {
 			std::string newSliderName{edSliderName->GetValue().ToUTF8()};
 			if (sliderName != newSliderName && !project->ValidSlider(newSliderName) && ConfirmRenameFromBase(sliderName, "")) {
 				project->SetSliderName(curSlider, newSliderName);
+				editor.undoHistory.RenameTransferSlider(sliderName, newSliderName);
 				wxSliderPanel* d = GetSliderPanel(sliderName);
 				sliderPanels.erase(sliderName);
 

@@ -11,6 +11,28 @@ void UndoHistory::ClearHistory() {
 	curIndex = UH_NONE;
 }
 
+void UndoHistory::DiscardStep(bool undo) {
+	if (undo ? !CanUndo() : !CanRedo())
+		return;
+	const uint32_t index = undo ? curIndex : curIndex + 1;
+	states.erase(states.begin() + index);
+	if (undo)
+		--curIndex;
+}
+
+void UndoHistory::RenameTransferShape(const std::string& oldName, const std::string& newName) {
+	for (auto& state : states)
+		for (auto& shape : state->usss)
+			if (!shape.transferBefore.empty() && shape.shapeName == oldName)
+				shape.shapeName = newName;
+}
+
+void UndoHistory::RenameTransferSlider(const std::string& oldName, const std::string& newName) {
+	for (auto& state : states)
+		if (state->sliderName == oldName && !state->usss.empty() && !state->usss.front().transferBefore.empty())
+			state->sliderName = newName;
+}
+
 bool UndoHistory::PopState() {
 	if (states.empty())
 		return false;

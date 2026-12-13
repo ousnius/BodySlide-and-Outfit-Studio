@@ -29,12 +29,13 @@ inline GizmoFrame FrameFromNormal(nifly::Vector3 normal) {
     if (normal.length() <= nifly::EPSILON)
         return frame;
     frame.z = normal / normal.length();
-    nifly::Vector3 tangent = frame.x - frame.z * frame.z.x;
-    frame.tangentFromY = tangent.length() < 0.001f;
+    // Avoid subtracting nearly equal vectors when the normal approaches X.
+    auto bitangent = frame.z.cross(frame.x);
+    frame.tangentFromY = bitangent.length() < 0.001f;
     if (frame.tangentFromY)
-        tangent = frame.y - frame.z * frame.z.y;
-    frame.x = tangent / tangent.length();
-    frame.y = frame.z.cross(frame.x);
+        bitangent = frame.z.cross(frame.y);
+    frame.y = bitangent / bitangent.length();
+    frame.x = frame.y.cross(frame.z);
     return frame;
 }
 
