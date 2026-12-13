@@ -22,9 +22,8 @@ bool wxGLPanel::RestoreMode(UndoStateProject* usp) {
     if (usp->undoType == UndoType::VertexPosition && !usp->sliderName.empty() && !usp->usss.empty()
         && std::all_of(usp->usss.begin(), usp->usss.end(), [](const UndoStateShape& state) {
             return !state.restDiffs.empty() && state.pointStartState.empty() && state.pointEndState.empty();
-        })) {
+        }))
         return false;
-    }
 
 	bool modeChanged = false;
 	UndoType undoType = usp->undoType;

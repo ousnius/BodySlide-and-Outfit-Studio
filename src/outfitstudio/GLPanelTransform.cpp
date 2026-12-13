@@ -556,9 +556,8 @@ void wxGLPanel::ShowRotationCenter(bool show) {
 }
 
 void wxGLPanel::ShowTransformTool(bool show, bool refreshFrames) {
-    if (refreshFrames) {
+    if (refreshFrames)
         UpdateOriginFrames();
-    }
 	UpdateTransformCenter();
 
 	if (show) {
@@ -640,9 +639,8 @@ void wxGLPanel::UpdateTransformCenter() {
     if (!nodesMode && !bonesMode && isTransforming && !attachedPivotAnchors.empty())
         return;
 
-    if (!nodesMode && !bonesMode && ResolveAttachedPivotCenter(xformCenter)) {
+    if (!nodesMode && !bonesMode && ResolveAttachedPivotCenter(xformCenter))
         return;
-    }
 
 	bool centerSet = false;
 
