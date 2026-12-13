@@ -39,17 +39,24 @@ wxBrushSettingsPopupBase::wxBrushSettingsPopupBase(OutfitStudioFrame* parent, wx
 void wxBrushSettingsPopupBase::Setup(wxWindow* popupWin) {
 	popupWindow = popupWin;
     auto* view = os->glView;
-    if (view->GetActiveTool() == ToolID::OriginRadius && view->GetOriginCount()) {
+    if (view->GetActiveTool() == ToolID::OriginRadius) {
         panel = new wxPanel(popupWin);
         auto* layout = new wxBoxSizer(wxVERTICAL);
         auto* origins = new wxChoice(panel, wxID_ANY);
         for (size_t i = 0; i < view->GetOriginCount(); ++i)
             origins->Append(wxString::Format("%zu. ", i + 1) + wxString::FromUTF8(view->GetOriginShape(i)));
-        const int index = std::max(0, view->GetSelectedOrigin());
-        origins->SetSelection(index);
-        view->SelectOrigin(index);
+        const bool hasOrigins = view->HasPivotAnchors();
+        origins->Enable(hasOrigins);
+        double initialRadius = 0;
+        if (hasOrigins) {
+            const int index = std::clamp(view->GetSelectedOrigin(), 0, static_cast<int>(origins->GetCount()) - 1);
+            origins->SetSelection(index);
+            view->SelectOrigin(index);
+            initialRadius = view->GetOriginRadius(index);
+        }
         auto* radius = new wxSpinCtrlDouble(panel, wxID_ANY, "", wxDefaultPosition, wxDefaultSize,
-            wxSP_ARROW_KEYS, 0, 1000, view->GetOriginRadius(index), 0.01);
+            wxSP_ARROW_KEYS, 0, 1000, initialRadius, 0.01);
+        radius->Enable(hasOrigins);
         radius->SetDigits(4);
         auto* transparency = new wxSlider(panel, wxID_ANY, std::lround(view->GetPivotMarkerTransparency() * 100), 0, 100);
         auto add = [&](const wxString& label, wxWindow* control) {

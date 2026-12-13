@@ -389,7 +389,7 @@ void OutfitStudioFrame::UpdatePivotAnchorTools(bool editing, bool committed) {
     const bool hasProjectShapes = project && project->GetWorkNif() && !project->GetWorkNif()->GetShapes().empty();
     const bool canEdit = hasProjectShapes && (currentTabButton == meshTabButton || currentTabButton == lightsTabButton);
     const bool canClear = canEdit && active;
-    const bool canEditRadius = canEdit && committed && glView && glView->UsesIndividualOrigins();
+    const bool canEditRadius = canEdit && !editing && glView && glView->UsesIndividualOrigins();
     if (!canEditRadius && glView && glView->GetActiveTool() == ToolID::OriginRadius)
         SelectTool(ToolID::Select);
     if (toolBarH)

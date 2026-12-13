@@ -779,7 +779,8 @@ void wxGLPanel::ClearAttachedPivotMarkers() {
 void wxGLPanel::UpdateAttachedPivotMarkers(const Vector3& center) {
     UpdateOriginFrames();
     const auto& anchors = pivotAnchorCaptureActive ? pendingPivotAnchors : attachedPivotAnchors;
-    const float markerAlpha = 1.0f - pivotMarkerTransparency;
+    // Keep newly picked vertices visible until capture ends, even with hidden markers.
+    const float markerAlpha = std::max(pivotAnchorCaptureActive ? 0.35f : 0.0f, 1.0f - pivotMarkerTransparency);
     for (size_t i = 0; i < anchors.size(); ++i) {
         Mesh* mesh = gls.GetMesh(anchors[i].shapeName);
         if (!mesh || anchors[i].vertexIndex < 0 || anchors[i].vertexIndex >= mesh->nVerts)
