@@ -1424,6 +1424,11 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
                     // The change has already been written. Restore the touched vertices
                     // before discarding its undo state, otherwise this receiver would
                     // be left modified without a usable undo record.
+                    if (!t.shape || static_cast<size_t>(t.shape->GetNumVertices()) != state.transferVertexCount) {
+                        failure = _("Could not verify the target slider data after a topology change. Automatic restoration was skipped; do not save until the receiver has been inspected.");
+                        break;
+                    }
+
                     TargetDataDiffs restore;
                     for (const auto& diff : state.restDiffs) {
                         const int vertex = diff.first;
