@@ -2643,3 +2643,49 @@ TEST_CASE("FBX exports and reimports selected and full geometry", "[FBX]") {
     }
 }
 #endif
+
+TEST_CASE("Shared pivot rotation follows one model-space arc across transformed meshes", "[GizmoOrigins]") {
+    Mesh translated, rotated;
+    nifly::MatTransform first, second;
+    first.translation = {10,0,0};
+    second.translation = {0,20,0};
+    second.rotation = nifly::RotVecToMat({1.5707963f,0,0});
+    second.scale = 2;
+    translated.SetXformMeshToModel(first);
+    rotated.SetXformMeshToModel(second);
+
+    TweakPickInfo start{}, end{};
+    start.center = {10,0,0};
+    start.origin = {11,0,0};
+    start.normal = {0,0,1};
+    end.origin = {10,1,0};
+    bool mirror = false;
+    SECTION("Positive quarter turn") {}
+    SECTION("Negative quarter turn") { end.origin.y = -1; }
+    SECTION("Mirrored quarter turn") { mirror = true; }
+
+    const std::vector<Mesh*> meshes{&translated, &rotated};
+    for (auto* mesh : meshes) {
+        mesh->nVerts = 3;
+        mesh->verts = std::make_unique<Vector3[]>(3);
+        mesh->verts[0] = mesh->TransformPosModelToMesh(start.origin);
+        mesh->verts[1] = mesh->TransformPosModelToMesh(start.center);
+        mesh->verts[2] = mesh->TransformPosModelToMesh({9,0,0});
+    }
+
+    TB_XForm brush;
+    brush.SetXFormType(1);
+    brush.setMirror(mirror);
+    brush.SetMirrorPlaneX(start.center.x);
+    UndoStateProject undo;
+    undo.usss.resize(meshes.size());
+    brush.strokeInit(meshes, start, undo);
+    for (size_t i = 0; i < meshes.size(); ++i) {
+        Mesh* mesh = meshes[i];
+        brush.brushAction(mesh, end, nullptr, 0, undo.usss[i]);
+        const Vector3 opposite{10, mirror ? end.origin.y : -end.origin.y, 0};
+        CHECK(mesh->TransformPosMeshToModel(mesh->verts[0]).DistanceTo(end.origin) < 1e-4f);
+        CHECK(mesh->TransformPosMeshToModel(mesh->verts[1]).DistanceTo(start.center) < 1e-4f);
+        CHECK(mesh->TransformPosMeshToModel(mesh->verts[2]).DistanceTo(opposite) < 1e-4f);
+    }
+}

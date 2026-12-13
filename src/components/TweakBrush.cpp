@@ -1238,15 +1238,22 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 	else if (xformType == 1) {
 		xform.PushTranslate(center);
 
-        Vector3 a = pick.origin - (modelSpace ? pick.center : center);
-        Vector3 b = pickInfo.origin - (modelSpace ? pick.center : center);
+        // Cursor hits and the shared pivot describe the same model-space arc for every mesh.
+        const Vector3 a = pick.origin - pick.center;
+        const Vector3 b = pickInfo.origin - pick.center;
 		Vector3 dir = a.cross(b);
 		float sign = dir.dot(pick.normal);
         float angle = a.angle(b);
 		if (sign < 0)
 			angle = -angle;
 
-        xform.PushRotate(angle, aligned ? activeFrame.ToLocal(pick.normal) : pick.normal);
+        // The axis must be in the coordinate system where xform acts.
+        Vector3 axis = pick.normal;
+        if (aligned)
+            axis = activeFrame.ToLocal(axis);
+        else if (!useInfluenceOrigins)
+            axis = m->TransformDirModelToMesh(axis);
+        xform.PushRotate(angle, axis);
 		xform.PushTranslate(center * -1.0f);
 	}
 	else if (xformType == 2) {
