@@ -1275,10 +1275,9 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 
         // Use the unprojected model-space drag regardless of mesh scale or orientation.
         const Vector3 dist = pickInfo.origin - pick.origin;
-        float scale = aligned ? dist.dot(pick.view) : (dist.x + dist.y) / 2.0f;
-		scale = fabs(1.0f + scale / 10.0f);
-		if (scale > EPSILON)
-			xform.PushScale(scale, scale, scale);
+        const float drag = aligned ? dist.dot(pick.view) : (dist.x + dist.y) / 2.0f;
+        const float scale = std::max(EPSILON, std::fabs(1.0f + drag / 10.0f));
+        xform.PushScale(scale, scale, scale);
 
 		xform.PushTranslate(center * -1.0f);
 	}
@@ -1314,8 +1313,12 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
             regions.push_back({origin.position, origin.radius, bMirror && (mirrorFromRight ? hasRight && left : hasLeft && right), origin.frame});
             if (bMirror && ((left && !hasRight) || (right && !hasLeft))) {
                 GizmoFrame reflected = origin.frame;
-                reflected.x.y *= -1; reflected.x.z *= -1;
-                reflected.y.x *= -1; reflected.z.x *= -1;
+                // Reflect all basis vectors, then restore the frame's handedness.
+                reflected.x.x *= -1;
+                reflected.y.x *= -1;
+                reflected.z.x *= -1;
+                auto& reversed = reflected.tangentFromY ? reflected.y : reflected.x;
+                reversed *= -1.0f;
                 regions.push_back({reflectX(origin.position), origin.radius, true, reflected});
             }
         }

@@ -2468,6 +2468,45 @@ TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo strok
         brush.strokeInit({&mesh}, start, undo);
         brush.brushAction(&mesh, end, nullptr, 0, undo.usss[0]);
     };
+    SECTION("Normal-oriented anchors reflect local motion across the model X plane") {
+        const Vector3 normals[] = {{1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1},
+                                   {1,0.00099f,0}, {1,0.00101f,0}};
+        auto reflect = [](Vector3 v) { return Vector3(-v.x, v.y, v.z); };
+        for (auto normal : normals) {
+            const auto right = FrameFromNormal(normal);
+            const auto left = FrameFromNormal(reflect(normal));
+            for (bool automatic : {false, true}) {
+                for (int axis : {0, 1, 2}) {
+                    CAPTURE(normal.x, normal.y, normal.z, automatic, axis);
+                    mesh.verts[0] = {-3,0,0};
+                    mesh.verts[2] = start.center;
+                    brush.SetFrame(right, true);
+                    std::vector<TweakBrushInfluenceOrigin> origins{{start.center, 0.5f, right}};
+                    if (!automatic)
+                        origins.push_back({mesh.verts[0], 0.5f, left});
+                    REQUIRE(brush.ConfigureIndividualOrigins(origins, 0, 0));
+                    start.view = {};
+                    start.view[axis] = 1;
+                    const auto move = right.ToModel(start.view);
+                    end.origin = start.origin + move;
+                    run(0);
+                    CHECK(mesh.verts[2].DistanceTo(start.center + move) < 1e-5f);
+                    CHECK(mesh.verts[0].DistanceTo(reflect(start.center + move)) < 1e-5f);
+                }
+            }
+        }
+    }
+    SECTION("Uniform scale stays positive through zero") {
+        brush.setMirror(false);
+        for (float drag : {-10.002f, -10.0005f, -10.0f, -9.9995f, -9.998f}) {
+            CAPTURE(drag);
+            mesh.verts[3] = start.origin;
+            end.origin = start.origin + Vector3(drag, drag, 0);
+            run(3);
+            const float expected = std::max(nifly::EPSILON, std::fabs(1.0f + drag / 10.0f));
+            CHECK(mesh.verts[3].x - start.center.x == Catch::Approx(expected).margin(1e-6f));
+        }
+    }
     SECTION("A centered origin follows the initial gizmo pick for the entire stroke") {
         mesh.verts[1] = {0,0,0};
         start.center = {0,0,0};

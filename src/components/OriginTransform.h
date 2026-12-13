@@ -10,9 +10,32 @@ See the included LICENSE file
 
 struct GizmoFrame {
     nifly::Vector3 x{1,0,0}, y{0,1,0}, z{0,0,1};
+    // Projecting global X reverses the tangent under X reflection.
+    // Projecting global Y instead reverses the bitangent.
+    bool tangentFromY = false;
+    void MirrorLocal(nifly::Vector3& v) const {
+        if (tangentFromY)
+            v.y = -v.y;
+        else
+            v.x = -v.x;
+    }
     nifly::Vector3 ToLocal(const nifly::Vector3& v) const { return {v.dot(x), v.dot(y), v.dot(z)}; }
     nifly::Vector3 ToModel(const nifly::Vector3& v) const { return x*v.x + y*v.y + z*v.z; }
 };
+
+inline GizmoFrame FrameFromNormal(nifly::Vector3 normal) {
+    GizmoFrame frame;
+    if (normal.length() <= nifly::EPSILON)
+        return frame;
+    frame.z = normal / normal.length();
+    nifly::Vector3 tangent = frame.x - frame.z * frame.z.x;
+    frame.tangentFromY = tangent.length() < 0.001f;
+    if (frame.tangentFromY)
+        tangent = frame.y - frame.z * frame.z.y;
+    frame.x = tangent / tangent.length();
+    frame.y = frame.z.cross(frame.x);
+    return frame;
+}
 
 inline nifly::Vector3 TransformOriginPoint(const nifly::Vector3& model, const nifly::Vector3& center,
                                          const GizmoFrame& frame, const nifly::Matrix4& xform, bool aligned,
@@ -22,10 +45,10 @@ inline nifly::Vector3 TransformOriginPoint(const nifly::Vector3& model, const ni
         if (aligned)
             offset = frame.ToLocal(offset);
         if (mirroredRegion)
-            offset.x = -offset.x;
+            frame.MirrorLocal(offset);
         auto transformed = xform * offset;
         if (mirroredRegion)
-            transformed.x = -transformed.x;
+            frame.MirrorLocal(transformed);
         return center + (aligned ? frame.ToModel(transformed) : transformed);
     };
     if (!mirror)

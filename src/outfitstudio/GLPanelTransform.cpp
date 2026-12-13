@@ -22,21 +22,6 @@ See the included LICENSE file
 
 using namespace nifly;
 
-namespace {
-GizmoFrame FrameFromNormal(Vector3 normal) {
-    GizmoFrame frame;
-    if (normal.length() <= EPSILON)
-        return frame;
-    frame.z = normal / normal.length();
-    Vector3 tangent = frame.x - frame.z * frame.z.x;
-    if (tangent.length() < 0.001f)
-        tangent = frame.y - frame.z * frame.z.y;
-    frame.x = tangent / tangent.length();
-    frame.y = frame.z.cross(frame.x);
-    return frame;
-}
-}
-
 void wxGLPanel::UpdateOriginFrames() {
     if (isTransforming)
         return;
