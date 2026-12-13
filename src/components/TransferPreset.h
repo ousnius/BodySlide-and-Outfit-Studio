@@ -4,7 +4,10 @@ See the included LICENSE file
 */
 #pragma once
 
-#include "MeshAnalysis.h"
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <string>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
@@ -21,6 +24,33 @@ struct TransferPreset {
     std::string Encode() const {
         return "ST2 " + nlohmann::json{{"source", source}, {"reference", reference}, {"mode", mode},
             {"replace", replace}, {"sliders", sliders}, {"anchors", anchors}}.dump();
+    }
+
+    static bool Save(const std::filesystem::path& destination, const std::string& data) {
+        if (!Decode(data))
+            return false;
+
+        // Exclusive creation protects other writers. Never remove the destination
+        // before replacement, including when Windows denies access to a locked file.
+        auto temporary = destination;
+        temporary += "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
+#ifdef _WIN32
+        FILE* out = _wfopen(temporary.c_str(), L"wbx");
+#else
+        FILE* out = std::fopen(temporary.c_str(), "wbx");
+#endif
+        if (!out)
+            return false;
+        const bool written = std::fwrite(data.data(), 1, data.size(), out) == data.size();
+        const bool closed = std::fclose(out) == 0;
+        std::error_code error;
+        if (written && closed) {
+            std::filesystem::rename(temporary, destination, error);
+            if (!error)
+                return true;
+        }
+        std::filesystem::remove(temporary, error);
+        return false;
     }
 
     static std::optional<TransferPreset> Decode(const std::string& data) {

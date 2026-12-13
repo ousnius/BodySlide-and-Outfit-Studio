@@ -24,6 +24,8 @@ See the included LICENSE file
 #include <wx/choice.h>
 #include <wx/checklst.h>
 #include <wx/file.h>
+#include <wx/display.h>
+#include <algorithm>
 #include <wx/filedlg.h>
 #include <cmath>
 #include <cstdlib>
@@ -1184,8 +1186,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             wxMessageBox(_("Could not encode preset names as UTF-8."), title, wxOK, &dialog);
             return;
         }
-        wxTempFile out;
-        if (!TransferPreset::Decode(data) || !out.Open(file.GetPath()) || !out.Write(data.data(), data.size()) || !out.Commit()) {
+        if (!TransferPreset::Save(std::filesystem::u8path(file.GetPath().ToStdString(wxConvUTF8)), data)) {
             wxMessageBox(_("Could not save the preset."), title, wxOK, &dialog);
             return;
         }
@@ -1392,6 +1393,12 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
     updateSource();
     selectSliders(editor.bEditSlider ? (active->IsEnabled() ? active : clear) : checked);
     dialog.SetSizerAndFit(layout);
+    // Line up with the top of the Meshes panel on the viewport side of the splitter.
+    const wxRect viewport = glView->GetScreenRect();
+    const wxSize fitted = dialog.GetSize();
+    const wxRect work = wxDisplay(glView).GetClientArea();
+    dialog.Move(std::clamp(viewport.x + viewport.width - fitted.x, work.x, work.x + std::max(0, work.width - fitted.x)),
+                std::clamp(viewport.y, work.y, work.y + std::max(0, work.height - fitted.y)));
     if (dialog.ShowModal() != wxID_OK || !apply->IsEnabled() || plan.empty())
         return;
 

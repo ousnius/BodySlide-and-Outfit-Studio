@@ -611,3 +611,43 @@ TEST_CASE("Transfer presets preserve settings and read legacy anchors", "[Transf
     CHECK_FALSE(TransferPreset::Decode("ST2 {}"));
     CHECK_FALSE(TransferPreset::Decode("ST2 {"));
 }
+
+#include <fstream>
+#include <iterator>
+#ifdef _WIN32
+#include <share.h>
+#endif
+
+TEST_CASE("Slider Transfer replaces presets without losing previous data on failure", "[Transfer]") {
+    using MeshAnalysis::TransferPreset;
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("bsos-transfer-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(fs::create_directory(dir));
+    const auto path = dir / "test.stanchors";
+    auto read = [&]() {
+        std::ifstream input(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    TransferPreset preset{"3BA", true, 2, true, {"Breasts"}, "ST1 123 45"};
+    for (int i = 0; i < 10; ++i) {
+        preset.anchors = "ST1 123 " + std::to_string(45 + i);
+        REQUIRE(TransferPreset::Save(path, preset.Encode()));
+        auto loaded = TransferPreset::Decode(read());
+        REQUIRE(loaded);
+        CHECK(loaded->Encode() == preset.Encode());
+    }
+    CHECK_FALSE(TransferPreset::Save(path, "ST2 {"));
+    CHECK(read() == preset.Encode());
+    // A file cannot replace a directory. Check cleanup after a failed rename.
+    CHECK_FALSE(TransferPreset::Save(dir, preset.Encode()));
+#ifdef _WIN32
+    FILE* locked = _wfsopen(path.c_str(), L"rb", _SH_DENYRW);
+    REQUIRE(locked);
+    const bool saved = TransferPreset::Save(path, "ST1 123 99");
+    std::fclose(locked);
+    CHECK_FALSE(saved);
+#endif
+    CHECK(read() == preset.Encode());
+    CHECK(fs::remove(path));
+    CHECK(fs::remove(dir));
+}
