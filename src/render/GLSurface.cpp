@@ -742,7 +742,6 @@ bool GLSurface::UpdateCursor(int ScreenX, int ScreenY, bool allMeshes, CursorHit
 					Mesh* mirrorCircle = AddVisCircle(modelMirrorOrigin, modelMirrorNorm, cursorSize, "mirrorcircle");
 					mirrorCircle->prop.alpha = 0.25f;
 
-					Vector3 mhilitepoint = m->TransformPosMeshToModel(hilitepoint);
 					AddVisPoint(mhilitepoint, "pointhilite");
 					AddVisPoint(morigin, "cursorcenter")->color = Vector3(1.0f, 0.0f, 0.0f);
 

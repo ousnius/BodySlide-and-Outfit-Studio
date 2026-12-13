@@ -3101,6 +3101,10 @@ TEST_CASE("Mirrored gizmo transforms use model space across differently transfor
 
     auto checkTransform = [&](int type, const Vector3& dragOrigin,
                               const Vector3& expectedRight, const Vector3& expectedLeft) {
+        for (Mesh* mesh : meshes)
+            for (size_t i = 0; i < modelPoints.size(); ++i)
+                mesh->verts[i] = mesh->TransformPosModelToMesh(modelPoints[i]);
+
         TB_XForm brush;
         brush.setMirror(true);
         brush.SetMirrorPlaneX(0.0f);
