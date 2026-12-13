@@ -3277,3 +3277,69 @@ TEST_CASE("Failed transfer verification can restore touched slider values from i
     CHECK(after[1].IsNearlyEqualTo(before[1]));
     CHECK(after[3].IsNearlyEqualTo(before[3]));
 }
+
+TEST_CASE("Transfer history scales across 10 receivers and 41 sliders", "[TransferStress]") {
+    ProjectFixture f;
+    std::vector<SliderTransferTarget> targets(10);
+    for (int k = 0; k < 10; ++k) {
+        const auto name = "Receive" + std::to_string(k);
+        REQUIRE(f.project.ImportNIF(WriteGridNif(f.folder.path, name + ".nif", name, 140, 0.2f + k), false) == 0);
+        auto& target = targets[k];
+        target.shape = f.project.GetWorkNif()->FindBlockByName<NiShape>(name);
+        nifly::MatTransform transform;
+        REQUIRE(f.ops.GetTransferGeometry(target.shape, target.points, transform));
+        target.toLocal = transform.InverseTransform();
+        target.groups.resize(target.points.size());
+    }
+
+    std::vector<SliderTransferBatch> plan(41);
+    for (int i = 0; i < 41; ++i) {
+        auto& batch = plan[i];
+        batch.name = "Lift" + std::to_string(i);
+        f.project.AddEmptySlider(batch.name);
+        batch.motions.resize(1);
+        batch.motions[0].movement = {0,2,0};
+        for (int j = 0; j < 10; ++j) {
+            SliderTransferBatch::Match match{};
+            match.index = j;
+            REQUIRE(f.ops.CalculateSliderTransfer(batch, targets[j], false, match));
+            batch.targets.push_back(match);
+        }
+    }
+    REQUIRE(f.ops.ValidateTransferWrites(plan, targets).ok);
+
+    UndoHistory history;
+    for (auto& batch : plan) {
+        auto undo = std::make_unique<UndoStateProject>();
+        for (auto& match : batch.targets) {
+            auto& target = targets[match.index];
+            std::vector<Vector3> before;
+            TargetDataDiffs changes;
+            REQUIRE(f.ops.CalculateSliderTransfer(batch, target, false, match, &changes, &before));
+            REQUIRE(f.ops.ChangeSliderDeltas(target.shape, batch.name, changes, *undo).ok);
+            auto& state = undo->usss.back();
+            state.SetTransferBaseline(std::move(before));
+            REQUIRE(f.ops.TransferStateMatches(state, batch.name, true));
+        }
+        history.PushState(std::move(undo));
+    }
+
+    for (bool undo : {true, false}) {
+        int count = 0;
+        while (undo ? history.CanUndo() : history.CanRedo()) {
+            auto* state = undo ? history.GetCurState() : history.GetNextState();
+            REQUIRE(state);
+            CHECK_FALSE(f.ops.RemoveStaleTransferShapes(*state, undo));
+            f.ops.ApplyShapeEdits(*state, undo);
+            for (auto& shapeState : state->usss)
+                REQUIRE(f.ops.TransferStateMatches(shapeState, state->sliderName, !undo));
+
+            if (undo)
+                history.BackStepHistory();
+            else
+                history.ForwardStepHistory();
+            ++count;
+        }
+        CHECK(count == 40);
+    }
+}
