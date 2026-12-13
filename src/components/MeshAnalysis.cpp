@@ -861,24 +861,22 @@ std::vector<float> WeightJump(const DenseWeights& weights, const std::vector<std
 	return jump;
 }
 
-} // namespace MeshAnalysis
-
-namespace MeshAnalysis {
 namespace {
 // A planar fan is sufficient. Reject collapsed and nearly collinear fans.
-bool HasArea(const std::vector<Vector3>& offsets) {
+bool HasArea(const std::vector<Vector3>& points, const Vector3& origin = {}) {
     Vector3 longest;
-    for (const auto& p : offsets)
-        if (p.dot(p) > longest.dot(longest))
-            longest = p;
-    const float limit = longest.dot(longest) * 0.001f;
-    for (const auto& p : offsets)
-        if (longest.cross(p).length() > limit)
+    for (const auto& point : points) {
+        const auto offset = point - origin;
+        if (offset.length2() > longest.length2())
+            longest = offset;
+    }
+    const float limit = longest.length2() * 0.001f;
+    for (const auto& point : points)
+        if (longest.cross(point - origin).length() > limit)
             return true;
     return false;
 }
 }
-
 
 uint64_t TransferTopology(size_t count, const std::vector<Triangle>& triangles) {
     uint64_t hash = 14695981039346656037ULL ^ count;
@@ -1026,24 +1024,40 @@ bool TransferChanges(const std::vector<Vector3>& points, const std::vector<size_
 bool FitTransfer(const std::vector<Vector3>& body, const std::vector<Triangle>& surface,
                  const std::vector<Vector3>& delta, const std::vector<int>& anchors,
                  TransferMode mode, bool master, std::vector<RigidMotion>& motions) {
+    return TransferSource(body, surface, anchors, master).Fit(delta, mode, motions);
+}
+
+bool TransferSource::Fit(const std::vector<Vector3>& delta, TransferMode mode, std::vector<RigidMotion>& motions) {
     motions.clear();
-    if (anchors.empty() || anchors.size() > 2 || delta.size() != body.size()
-        || (anchors.size() == 2 && anchors[0] == anchors[1])
-        || std::any_of(delta.begin(), delta.end(), [](const Vector3& v) { return !std::isfinite(v.length2()); })
-        || std::any_of(body.begin(), body.end(), [](const Vector3& v) { return !std::isfinite(v.length2()); }))
+    if (delta.size() != body.size()
+        || std::any_of(delta.begin(), delta.end(), [](const Vector3& v) { return !std::isfinite(v.length2()); }))
         return false;
-    std::vector<Vector3> pivots;
-    for (int a : anchors) {
-        if (a < 0 || static_cast<size_t>(a) >= body.size())
+
+    // Stationary sliders skip Fit entirely, so prepare only on the first moving one.
+    if (neighbors.empty() && groups.empty()) {
+        if (anchors.empty() || anchors.size() > 2
+            || std::any_of(body.begin(), body.end(), [](const Vector3& v) { return !std::isfinite(v.length2()); }))
             return false;
-        pivots.push_back(body[a]);
+        std::vector<Vector3> pivots;
+        for (int a : anchors) {
+            if (a < 0 || static_cast<size_t>(a) >= body.size())
+                return false;
+            pivots.push_back(body[a]);
+        }
+        if (pivots.size() == 2 && (pivots[0] - pivots[1]).IsZero())
+            return false;
+        if (master) {
+            std::vector<size_t> owners;
+            if (!AssignTransferParts(body, surface, pivots, owners))
+                return false;
+            groups.swap(owners);
+        }
+        else
+            neighbors = Neighbors(body.size(), surface);
     }
 
     if (master) {
         // A manual master describes one whole rigid movement per side, including artistic offsets.
-        std::vector<size_t> groups;
-        if (!AssignTransferParts(body, surface, pivots, groups))
-            return false;
         for (size_t k = 0; k < anchors.size(); k++) {
             RigidMotion motion;
             std::vector<Vector3> from, to;
@@ -1064,16 +1078,10 @@ bool FitTransfer(const std::vector<Vector3>& body, const std::vector<Triangle>& 
                 motion.movement = Vector3(float(sum[0] / from.size()), float(sum[1] / from.size()), float(sum[2] / from.size()));
             }
             else {
-                auto spread = [](std::vector<Vector3> points) {
-                    auto origin = points.front();
-                    for (auto& point : points)
-                        point -= origin;
-                    return HasArea(points);
-                };
-                if (!spread(from) || !spread(to))
+                if (!HasArea(from, from.front()) || !HasArea(to, to.front()))
                     return false;
                 motion.turn = BestFitTransform(from, to, nullptr, false);
-                motion.pivot = pivots[k];
+                motion.pivot = body[anchors[k]];
                 motion.movement = motion.turn.Apply(motion.pivot) - motion.pivot;
                 motion.turn.translation = Vector3();
             }
@@ -1092,7 +1100,6 @@ bool FitTransfer(const std::vector<Vector3>& body, const std::vector<Triangle>& 
         return true;
     }
 
-    auto neighbors = Neighbors(body.size(), surface);
     for (int a : anchors) {
         std::set<int> patch{a};
         std::vector<int> frontier{a};

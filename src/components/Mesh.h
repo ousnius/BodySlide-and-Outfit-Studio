@@ -267,6 +267,8 @@ public:
 
 	void ScaleVertices(const nifly::Vector3& center, const float& factor);
 
+    // Area-weighted, unsmoothed normal from the current vertex positions.
+    nifly::Vector3 LiveVertexNormal(int vertex);
 	void FacetNormals();
 	void SmoothNormals(const std::unordered_set<int>& vertices = std::unordered_set<int>());
 	static void SmoothNormalsStatic(Mesh* m) { m->SmoothNormals(); }

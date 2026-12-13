@@ -6,6 +6,7 @@ See the included LICENSE file
 #pragma once
 
 #include "Anim.h"
+#include "DiffData.h"
 #include "utils/AABBTree.h"
 #include "files/MaterialFile.h"
 #include "files/SFLayeredMaterial.h"
@@ -93,8 +94,12 @@ struct UndoStateShape {
 	// used for pose-independent undo/redo (so changing the pose between
 	// the edit and the undo doesn't break the mesh).
 	std::unordered_map<int, nifly::Vector3> restDiffs;
-	// Only slider transfers need a baseline to detect edits outside undo history.
-	std::vector<nifly::Vector3> transferBefore;
+    // A nonzero count identifies a transfer even when the old morph was empty.
+    size_t transferVertexCount = 0;
+    std::vector<nifly::Vector3> transferBefore;
+    TargetDataDiffList sparseTransferBefore;
+    void SetTransferBaseline(std::vector<nifly::Vector3> before);
+    nifly::Vector3 TransferValueBefore(int vertex) const;
 	// boneWeights is only meaningful for UndoType::Weight.
 	std::vector<UndoStateBoneWeights> boneWeights;
 	// delVerts, addVerts, delTris, and addTris are only meaningful for

@@ -765,3 +765,72 @@ TEST_CASE("Preset IDs must be separate unsigned decimal tokens", "[Transfer]") {
         CHECK(ReadAnchorPreset(header + ids, 10, {}).empty());
     CHECK(ReadAnchorPreset(header + "3\t5\r\n", 10, {}) == std::vector<int>{3,5});
 }
+
+TEST_CASE("A transfer reuses topology but chooses a fresh patch per slider", "[MeshAnalysis][Transfer]") {
+    using namespace MeshAnalysis;
+    const std::vector<Vector3> points{{1,0,0}, {2,0,0}, {1,1,0}, {2,1,0}};
+    const std::vector<Triangle> surface{{0,1,2}, {1,3,2}};
+    TransferSource source(points, surface, {0}, false);
+    std::vector<RigidMotion> motions;
+    // Collapse the first ring onto the X axis. The next ring is still usable.
+    std::vector<Vector3> delta(points.size());
+    delta[2] = {0,-1,0};
+    REQUIRE(source.Fit(delta, TransferMode::Anchored, motions));
+    CHECK(motions.front().fit.samples == 3);
+    CHECK(motions.front().fit.NeedsReview());
+    delta[3] = {0,-1,0};
+    CHECK_FALSE(source.Fit(delta, TransferMode::Anchored, motions));
+
+    // A quarter turn about (1,0,0) needs just the first ring.
+    delta = {{}, {-1,1,0}, {-1,-1,0}, {0,12,0}};
+    REQUIRE(source.Fit(delta, TransferMode::Anchored, motions));
+    const auto& motion = motions.front();
+    CHECK(motion.fit.samples == 2);
+    CHECK_FALSE(motion.fit.NeedsReview());
+    const Vector3 rest{3,0,0};
+    const auto end = rest + motion.Delta(rest);
+    CHECK(end.DistanceTo({1,2,0}) < 1e-5f);
+    CHECK(end.DistanceTo(points[0]) == Catch::Approx(2));
+    CHECK((rest + motion.Delta(rest) * 0.5f).DistanceTo(points[0]) == Catch::Approx(std::sqrt(2.f)));
+
+    // Receiver-local offsets must not include the receiver's own translation.
+    nifly::MatTransform receiver;
+    receiver.translation = {3,0,0};
+    receiver.rotation = nifly::Matrix3(0,1,0, -1,0,0, 0,0,1);
+    receiver.scale = 0.5f;
+    const std::vector<Vector3> target{rest, {5,0,0}};
+    REQUIRE(receiver.ApplyTransform({0,4,0}) == target[1]);
+    std::unordered_map<uint16_t, Vector3> changes;
+    std::vector<size_t> cleared;
+    double rms;
+    REQUIRE(TransferChanges(target, {0,0}, motions, receiver.InverseTransform(), {{},{}}, false, rms, cleared, &changes));
+    const auto p = receiver.ApplyTransform(changes.at(0));
+    const auto q = receiver.ApplyTransform(Vector3(0,4,0) + changes.at(1));
+    CHECK(p.DistanceTo({1,2,0}) < 1e-5f);
+    CHECK(q.DistanceTo({1,4,0}) < 1e-5f);
+    CHECK(p.DistanceTo(q) == Catch::Approx(2));
+
+    // A stretch should raise a warning without scaling the accessory.
+    delta = {{}, {1,0,0}, {0,1,0}, {}};
+    REQUIRE(source.Fit(delta, TransferMode::Anchored, motions));
+    CHECK(motions.front().fit.NeedsReview());
+    CHECK(motions.front().Delta(rest).IsZero(true));
+}
+
+TEST_CASE("Master groups retain separate corrections across sliders", "[MeshAnalysis][Transfer]") {
+    using namespace MeshAnalysis;
+    const std::vector<Vector3> points{{-2,0,0},{-1,0,0},{-2,1,0},{2,0,0},{1,0,0},{2,1,0}};
+    const std::vector<Triangle> surface{{0,1,2},{3,4,5}};
+    TransferSource master(points, surface, {0,3}, true);
+    std::vector<RigidMotion> motions;
+    std::vector<Vector3> delta(points.size());
+    for (int k : {0,1}) {
+        std::fill(delta.begin(), delta.end(), Vector3());
+        std::fill_n(delta.begin() + k * 3, 3, Vector3(0,2,0));
+        REQUIRE(master.Fit(delta, TransferMode::Centroid, motions));
+        REQUIRE(motions.size() == 2);
+        CHECK(motions[k].Delta({4,1,0}).DistanceTo({0,2,0}) < 1e-5f);
+        CHECK(motions[1-k].Delta({4,1,0}).IsZero());
+    }
+    CHECK_FALSE(FitTransfer({{1,0,0},{1,0,0}}, {}, {{},{0,2,0}}, {0,1}, TransferMode::Move, false, motions));
+}

@@ -1058,7 +1058,8 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         for (int a : anchors)
             label += wxString::Format("  %d", a);
         if (anchors.empty())
-            label = _("Pick pivot anchors before opening, use Auto, or load a preset.");
+            label = glView->GetOriginCount() ? _("Transfer needs one or two vertices on the selected source. Use Auto or load a preset.")
+                                             : _("Pick pivot anchors before opening, use Auto, or load a preset.");
         anchorLabel->SetLabel(label);
         save->Enable(!anchors.empty());
         analyze->Enable(!anchors.empty() && !targets.empty());
@@ -1263,23 +1264,13 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         std::vector<Vector3> pivots;
         for (int id : anchors)
             pivots.push_back(body[id]);
-        // Different NIF shapes can share one morph target. Editing either would
-        // also affect the other, including a possible master or unselected shape.
-        std::map<std::string, size_t> usage;
-        auto targetName = [&](NiShape* shape) {
-            const std::string name = shape->name.get();
-            std::string key = project->ShapeToTarget(name);
-            return key.empty() ? name : key;
-        };
-        for (auto* shape : sources)
-            usage[targetName(shape)]++;
+        if (pivots.size() == 2 && (pivots[0] - pivots[1]).IsZero()) {
+            report->ChangeValue(_("The anchors coincide. Choose two distinct positions or use one anchor."));
+            return;
+        }
         std::vector<size_t> coverage(pivots.size());
         wxString text;
         for (auto& t : targets) {
-            if (usage[targetName(t.shape)] > 1) {
-                report->ChangeValue(wxString::FromUTF8(t.shape->name.get()) + _(": shared morph target. Assign a unique target before transferring."));
-                return;
-            }
             std::vector<Triangle> triangles;
             t.shape->GetTriangles(triangles);
             if (!AssignTransferParts(t.points, triangles, pivots, t.groups, &coverage)) {
@@ -1296,6 +1287,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             return;
         }
         size_t count = 0, requested = 0;
+        TransferSource geometry(body, surface, anchors, origin != ref);
         auto fitMode = origin != ref && mode->GetSelection() ? TransferMode::Centroid : static_cast<TransferMode>(mode->GetSelection());
         for (size_t i = 0; i < names.size(); i++) {
             if (!sliders->IsChecked(i))
@@ -1303,7 +1295,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             requested++;
             SliderTransferBatch batch;
             batch.name = names[i];
-            auto status = ops.PlanSliderTransfer(origin, body, surface, toGlobal, anchors, fitMode, targets, overwrite->GetValue(), batch);
+            auto status = ops.PlanSliderTransfer(origin, geometry, toGlobal, fitMode, targets, overwrite->GetValue(), batch);
             if (status == TransferStatus::ReadError) {
                 report->ChangeValue(wxString::FromUTF8(batch.name) + _(": could not read source morph."));
                 plan.clear();
@@ -1352,6 +1344,8 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             summary += _("Choose at least one position slider.\n");
         else if (!overwrite->GetValue())
             summary += _("Existing and linked morphs are protected. Empty or unchanged transfers are skipped.\n");
+        if (!plan.empty() && fitMode != TransferMode::Move)
+            summary += _("Rotation preserves shape at 100%. Intermediate or combined sliders can distort rigid pieces.\n");
         if (plan.size() > 40)
             summary += _("Only the last 40 sliders can be undone. Save a copy first.\n");
         report->ChangeValue(summary + text);
@@ -1425,7 +1419,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
                 if (undo->usss.size() == previousCount)
                     continue;
                 auto& state = undo->usss.back();
-                state.transferBefore = std::move(before);
+                state.SetTransferBaseline(std::move(before));
                 if (!ops.TransferStateMatches(state, batch.name, true)) {
                     undo->usss.pop_back();
                     failure = _("Could not verify the target slider data.");

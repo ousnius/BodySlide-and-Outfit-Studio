@@ -30,31 +30,12 @@ void wxGLPanel::UpdateOriginFrames() {
     const auto& anchors = pivotAnchorCaptureActive ? pendingPivotAnchors : attachedPivotAnchors;
     if ((!normalOrientation && !showOriginAxes) || nodesMode || bonesMode || anchors.empty())
         return;
-    // Visit each source shape once, even when several anchors share the mesh.
-    std::unordered_map<Mesh*, std::unordered_map<int, size_t>> vertices;
-    std::vector<Vector3> normals(anchors.size());
-    for (size_t i = 0; i < anchors.size(); ++i) {
-        const auto& anchor = anchors[i];
-        Mesh* mesh = gls.GetMesh(anchor.shapeName);
-        if (mesh && anchor.vertexIndex >= 0 && anchor.vertexIndex < mesh->nVerts)
-            vertices[mesh][anchor.vertexIndex] = i;
-    }
-    for (const auto& [mesh, indices] : vertices) {
-        for (int i = 0; i < mesh->nTris; ++i) {
-            const auto& tri = mesh->tris[i];
-            for (int vertex : {tri.p1, tri.p2, tri.p3}) {
-                auto found = indices.find(vertex);
-                if (found != indices.end())
-                    normals[found->second] += tri.trinormal(mesh->verts.get());
-            }
-        }
-        for (const auto& entry : indices) {
-            auto& normal = normals[entry.second];
-            normal = mesh->TransformDirMeshToModel(normal);
-        }
-    }
     Vector3 sum;
-    for (const auto& normal : normals) {
+    for (const auto& anchor : anchors) {
+        Mesh* mesh = gls.GetMesh(anchor.shapeName);
+        Vector3 normal;
+        if (mesh)
+            normal = mesh->TransformDirMeshToModel(mesh->LiveVertexNormal(anchor.vertexIndex));
         anchorFrames.push_back(FrameFromNormal(normal));
         if (normal.length() > EPSILON)
             sum += anchorFrames.back().z;
@@ -575,8 +556,9 @@ void wxGLPanel::ShowRotationCenter(bool show) {
 }
 
 void wxGLPanel::ShowTransformTool(bool show, bool refreshFrames) {
-    if (refreshFrames)
+    if (refreshFrames) {
         UpdateOriginFrames();
+    }
 	UpdateTransformCenter();
 
 	if (show) {
@@ -658,8 +640,9 @@ void wxGLPanel::UpdateTransformCenter() {
     if (!nodesMode && !bonesMode && isTransforming && !attachedPivotAnchors.empty())
         return;
 
-    if (!nodesMode && !bonesMode && ResolveAttachedPivotCenter(xformCenter))
+    if (!nodesMode && !bonesMode && ResolveAttachedPivotCenter(xformCenter)) {
         return;
+    }
 
 	bool centerSet = false;
 

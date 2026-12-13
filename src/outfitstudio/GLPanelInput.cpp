@@ -496,8 +496,9 @@ void wxGLPanel::OnLeftDown(wxMouseEvent& event) {
         return;
     }
 
-    if (activeTool == ToolID::OriginRadius && StartPivotAnchorInteraction(event.GetPosition()))
+    if (activeTool == ToolID::OriginRadius && StartPivotAnchorInteraction(event.GetPosition())) {
         return;
+    }
 
 	// A grab feeds the running simulation and never touches the mesh data, so
 	// while it is armed it takes the click ahead of the editing tools. Missing

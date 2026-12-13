@@ -1181,12 +1181,48 @@ void TB_XForm::GetWorkingPlane(Vector3& outPlaneNormal, float& outPlaneDist) {
 	outPlaneDist = pick.origin.dot(pick.normal);
 }
 
+void TB_XForm::PrepareRegions() {
+    // Resolve handedness once per origin. A reflected copy is useful when
+    // only one side has anchors; explicit opposite anchors own their radii.
+    bool hasLeft = false, hasRight = false;
+    for (const auto& origin : influenceOrigins) {
+        if (origin.radius <= EPSILON)
+            continue;
+        hasLeft |= origin.position.x < mirrorPlaneX - EPSILON;
+        hasRight |= origin.position.x > mirrorPlaneX + EPSILON;
+    }
+    for (const auto& origin : influenceOrigins) {
+        if (origin.radius <= EPSILON)
+            continue;
+        const bool left = origin.position.x < mirrorPlaneX - EPSILON;
+        const bool right = origin.position.x > mirrorPlaneX + EPSILON;
+        regions.push_back({origin.position, origin.radius, bMirror && (mirrorFromRight ? hasRight && left : hasLeft && right), origin.frame});
+        if (bMirror && ((left && !hasRight) || (right && !hasLeft))) {
+            GizmoFrame reflected = origin.frame;
+            // Reflect all basis vectors, then restore the frame's handedness.
+            reflected.x.x *= -1;
+            reflected.y.x *= -1;
+            reflected.z.x *= -1;
+            auto& reversed = reflected.tangentFromY ? reflected.y : reflected.x;
+            reversed *= -1.0f;
+            Vector3 center = origin.position;
+            center.x = 2.0f * mirrorPlaneX - center.x;
+            regions.push_back({center, origin.radius, true, reflected});
+        }
+    }
+}
+
 void TB_XForm::strokeInit(const std::vector<Mesh*>& refMeshes, TweakPickInfo& pickInfo, UndoStateProject& usp) {
 	pick = pickInfo;
-    if (useInfluenceOrigins && mirrorFromPick)
-        mirrorFromRight = pick.origin.x >= mirrorPlaneX;
 
 	TweakBrush::strokeInit(refMeshes, pickInfo, usp);
+
+    regions.clear();
+    if (useInfluenceOrigins) {
+        if (mirrorFromPick)
+            mirrorFromRight = pick.origin.x >= mirrorPlaneX;
+        PrepareRegions();
+    }
 
 	const int nMesh = refMeshes.size();
 	for (int mi = 0; mi < nMesh; ++mi) {
@@ -1195,9 +1231,25 @@ void TB_XForm::strokeInit(const std::vector<Mesh*>& refMeshes, TweakPickInfo& pi
 		TweakBrushMeshCache* meshCache = &cache[m];
 		meshCache->nCachedPoints = m->nVerts;
 		auto& startState = uss.pointStartState;
-		for (int i = 0; i < meshCache->nCachedPoints; i++)
-			startState[i] = m->verts[i];
-	}
+        startState.reserve(m->nVerts);
+        if (useInfluenceOrigins)
+            meshCache->cachedPoints.assign(m->nVerts, -1);
+        for (int i = 0; i < meshCache->nCachedPoints; i++) {
+            startState[i] = m->verts[i];
+            if (!useInfluenceOrigins)
+                continue;
+            const Vector3 model = m->TransformPosMeshToModel(m->verts[i]);
+            // Resolve ties in origin order and keep ownership for the whole stroke.
+            float best = std::numeric_limits<float>::infinity();
+            for (size_t k = 0; k < regions.size(); ++k) {
+                const float distance = model.DistanceTo(regions[k].center);
+                if (distance <= regions[k].radius && distance < best) {
+                    meshCache->cachedPoints[i] = static_cast<int>(k);
+                    best = distance;
+                }
+            }
+        }
+    }
 }
 
 bool TB_XForm::queryPoints(Mesh* m, TweakPickInfo&, TweakPickInfo&, int* resultPoints, int& outResultCount, std::unordered_set<AABBTree::AABBTreeNode*>&) {
@@ -1232,7 +1284,7 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 
     if (aligned)
         dv = activeFrame.ToLocal(dv);
-    const bool modelSpace = aligned || useInfluenceOrigins || xformType == 2 || xformType == 3;
+    const bool modelSpace = aligned || bMirror || useInfluenceOrigins || xformType == 2 || xformType == 3;
 
 	// Project dv onto movement axis (which is stored in pick.view)
 	dv.x *= pick.view.x;
@@ -1255,17 +1307,15 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
         // No angle is defined at the pivot. Keep the last valid stroke result.
         if (a.length() <= EPSILON || b.length() <= EPSILON)
             return;
-        Vector3 dir = a.cross(b);
-		float sign = dir.dot(pick.normal);
-        float angle = a.angle(b);
-		if (sign < 0)
-			angle = -angle;
+        // Use the signed angle in the pick plane, as for bone transforms.
+        // acos of the normalized dot product rounds fine rotations to zero.
+        const float angle = std::atan2(a.cross(b).dot(pick.normal), a.dot(b));
 
         // The axis must be in the coordinate system where xform acts.
         Vector3 axis = pick.normal;
         if (aligned)
             axis = activeFrame.ToLocal(axis);
-        else if (!useInfluenceOrigins)
+        else if (!modelSpace)
             axis = m->TransformDirModelToMesh(axis);
         xform.PushRotate(angle, axis);
 		xform.PushTranslate(center * -1.0f);
@@ -1303,55 +1353,15 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
     };
 
     if (useInfluenceOrigins) {
-        // Resolve handedness once per origin. A reflected copy is useful when
-        // only one side has anchors; explicit opposite anchors own their radii.
-        bool hasLeft = false, hasRight = false;
-        for (const auto& origin : influenceOrigins) {
-            if (origin.radius <= EPSILON)
-                continue;
-            hasLeft |= origin.position.x < mirrorPlaneX - EPSILON;
-            hasRight |= origin.position.x > mirrorPlaneX + EPSILON;
-        }
-        struct Region {
-            Vector3 center;
-            float radius;
-            bool mirrored;
-            GizmoFrame frame;
-        };
-        std::vector<Region> regions;
-        for (const auto& origin : influenceOrigins) {
-            if (origin.radius <= EPSILON)
-                continue;
-            const bool left = origin.position.x < mirrorPlaneX - EPSILON;
-            const bool right = origin.position.x > mirrorPlaneX + EPSILON;
-            regions.push_back({origin.position, origin.radius, bMirror && (mirrorFromRight ? hasRight && left : hasLeft && right), origin.frame});
-            if (bMirror && ((left && !hasRight) || (right && !hasLeft))) {
-                GizmoFrame reflected = origin.frame;
-                // Reflect all basis vectors, then restore the frame's handedness.
-                reflected.x.x *= -1;
-                reflected.y.x *= -1;
-                reflected.z.x *= -1;
-                auto& reversed = reflected.tangentFromY ? reflected.y : reflected.x;
-                reversed *= -1.0f;
-                regions.push_back({reflectX(origin.position), origin.radius, true, reflected});
-            }
-        }
         for (int p = 0; p < meshCache->nCachedPoints; ++p) {
             const Vector3 start = startState[p];
-            const Vector3 model = m->TransformPosMeshToModel(start);
-            const Region* nearest = nullptr;
-            float bestDistance = std::numeric_limits<float>::infinity();
-            for (const auto& region : regions) {
-                const float distance = model.DistanceTo(region.center);
-                if (distance <= region.radius && distance < bestDistance) {
-                    nearest = &region;
-                    bestDistance = distance;
-                }
-            }
+            const int owner = meshCache->cachedPoints[p];
             Vector3 end = start;
-            if (nearest) {
-                const Vector3 target = TransformOriginPoint(model, nearest->center, nearest->frame, xform,
-                                                            aligned, nearest->mirrored, bMirror, mirrorPlaneX, mirrorFromRight);
+            if (owner >= 0) {
+                const Vector3 model = m->TransformPosMeshToModel(start);
+                const auto& region = regions[owner];
+                const Vector3 target = TransformOriginPoint(model, region.center, region.frame, xform,
+                                                            aligned, region.mirrored, bMirror, mirrorPlaneX, mirrorFromRight);
                 const float weight = m->mask ? 1.0f - m->mask[p] : 1.0f;
                 end += m->TransformDiffModelToMesh(target - model) * weight;
             }
@@ -1370,20 +1380,19 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
         for (int p = 0; p < meshCache->nCachedPoints; ++p) {
             const Vector3 start = startState[p];
             const Vector3 model = m->TransformPosMeshToModel(start);
-            Vector3 target = apply(model);
-            if (bMirror) {
-                const float side = model.x - mirrorPlaneX;
-                const Vector3 reflected = reflectX(apply(reflectX(model)));
-                if (fabs(side) <= EPSILON)
-                    target = (target + reflected) * 0.5f;
-                else if ((side < 0) != (sourceX < mirrorPlaneX))
-                    target = reflected;
-            }
+            const float side = model.x - mirrorPlaneX;
+            Vector3 target;
+            if (bMirror && std::fabs(side) <= EPSILON)
+                target = (apply(model) + reflectX(apply(reflectX(model)))) * 0.5f;
+            else if (bMirror && (side < 0) != (sourceX < mirrorPlaneX))
+                target = reflectX(apply(reflectX(model)));
+            else
+                target = apply(model);
             const float weight = m->mask ? 1.0f - m->mask[p] : 1.0f;
             endState[p] = m->verts[p] = start + m->TransformDiffModelToMesh(target - model) * weight;
         }
     }
-    else if (!bMirror) {
+    else {
         // Preserve the existing non-mirrored transform path exactly.
         for (int p = 0; p < meshCache->nCachedPoints; p++) {
             Vector3 vs = startState[p];
@@ -1396,45 +1405,6 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
             endState[p] = m->verts[p] = vs + ve;
         }
     }
-    else {
-        // The anchor centroid identifies the side being edited.  When the
-        // pivot lies on the symmetry plane, use the initial gizmo pick side.
-        float sourceSide = pick.center.x - mirrorPlaneX;
-        if (fabs(sourceSide) <= EPSILON)
-            sourceSide = pick.origin.x - mirrorPlaneX;
-        sourceSide = sourceSide < 0.0f ? -1.0f : 1.0f;
-
-        for (int p = 0; p < meshCache->nCachedPoints; p++) {
-            const Vector3 startMesh = startState[p];
-            const Vector3 startModel = m->TransformPosMeshToModel(startMesh);
-
-            const Vector3 directModel = m->TransformPosMeshToModel(xform * startMesh);
-
-            const Vector3 mirroredStartModel = reflectX(startModel);
-            const Vector3 mirroredStartMesh = m->TransformPosModelToMesh(mirroredStartModel);
-            const Vector3 mirroredEndMesh = xform * mirroredStartMesh;
-            const Vector3 mirroredEndModel = reflectX(m->TransformPosMeshToModel(mirroredEndMesh));
-
-            Vector3 transformedModel;
-            if (fabs(startModel.x - mirrorPlaneX) <= EPSILON) {
-                // Keep vertices on the symmetry plane on that plane.
-                transformedModel = (directModel + mirroredEndModel) * 0.5f;
-            }
-            else if ((startModel.x - mirrorPlaneX) * sourceSide > 0.0f) {
-                transformedModel = directModel;
-            }
-            else {
-                transformedModel = mirroredEndModel;
-            }
-
-            Vector3 deltaModel = transformedModel - startModel;
-            if (m->mask)
-                deltaModel = deltaModel * (1.0f - m->mask[p]);
-
-            const Vector3 endMesh = m->TransformPosModelToMesh(startModel + deltaModel);
-            endState[p] = m->verts[p] = endMesh;
-        }
-	}
 
 	m->QueueUpdate(Mesh::UpdateType::Position);
 }

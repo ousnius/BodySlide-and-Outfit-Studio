@@ -317,8 +317,7 @@ public:
 	OpResult GetSliderDeltas(nifly::NiShape* shape, const std::string& sliderName, std::vector<nifly::Vector3>& outDeltas);
 
     bool GetTransferGeometry(nifly::NiShape* shape, std::vector<nifly::Vector3>& points, nifly::MatTransform& toGlobal);
-    TransferStatus PlanSliderTransfer(nifly::NiShape* source, const std::vector<nifly::Vector3>& body,
-        const std::vector<nifly::Triangle>& surface, const nifly::MatTransform& toGlobal, const std::vector<int>& anchors,
+    TransferStatus PlanSliderTransfer(nifly::NiShape* source, MeshAnalysis::TransferSource& geometry, const nifly::MatTransform& toGlobal,
         MeshAnalysis::TransferMode mode, const std::vector<SliderTransferTarget>& targets, bool replace, SliderTransferBatch& batch);
     OpResult ValidateTransferWrites(const std::vector<SliderTransferBatch>& plan, const std::vector<SliderTransferTarget>& targets);
     bool RemoveStaleTransferShapes(UndoStateProject& state, bool undo);

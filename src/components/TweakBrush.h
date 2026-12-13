@@ -376,6 +376,14 @@ public:
 class TB_XForm : public TweakBrush {
 	TweakPickInfo pick;
 	int xformType = 0; // 0 = Move, 1 = Rotate, 2 = Scale, 3 = Uniform Scale
+    struct Region {
+        nifly::Vector3 center;
+        float radius;
+        bool mirrored;
+        GizmoFrame frame;
+    };
+    std::vector<Region> regions;
+    void PrepareRegions();
     std::vector<TweakBrushInfluenceOrigin> influenceOrigins;
     bool useInfluenceOrigins = false;
     GizmoFrame activeFrame;
@@ -412,6 +420,11 @@ public:
         mirrorFromPick = false;
         influenceOrigins = origins;
         useInfluenceOrigins = true;
+    }
+    void strokeEnd(Mesh* mesh, UndoStateShape&) override {
+        cache.erase(mesh);
+        if (cache.empty())
+            regions.clear();
     }
     void ClearInfluenceOrigins() {
         mirrorFromPick = false;

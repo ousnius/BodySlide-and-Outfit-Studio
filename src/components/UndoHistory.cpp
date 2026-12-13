@@ -6,6 +6,36 @@ See the included LICENSE file
 #include "UndoHistory.h"
 #include "UndoState.h"
 
+#include <algorithm>
+#include <utility>
+
+void UndoStateShape::SetTransferBaseline(std::vector<nifly::Vector3> before) {
+    transferVertexCount = before.size();
+    transferBefore = {};
+    sparseTransferBefore.clear();
+    // New morphs need no snapshot. For sparse replacements, retain only the
+    // touched values in vertex order, independent of restDiffs iteration order.
+    if (restDiffs.size() * sizeof(TargetDataDiff) < before.size() * sizeof(nifly::Vector3)) {
+        for (const auto& entry : restDiffs) {
+            const int vertex = entry.first;
+            if (vertex >= 0 && static_cast<size_t>(vertex) < before.size() && !before[vertex].IsZero())
+                sparseTransferBefore.push_back({static_cast<uint16_t>(vertex), before[vertex]});
+        }
+        std::sort(sparseTransferBefore.begin(), sparseTransferBefore.end(),
+                  [](const auto& a, const auto& b) { return a.index < b.index; });
+    }
+    else if (std::any_of(before.begin(), before.end(), [](const auto& v) { return !v.IsZero(); }))
+        transferBefore = std::move(before);
+}
+
+nifly::Vector3 UndoStateShape::TransferValueBefore(int vertex) const {
+    if (!transferBefore.empty())
+        return transferBefore[vertex];
+    const auto it = std::lower_bound(sparseTransferBefore.begin(), sparseTransferBefore.end(), vertex,
+                                     [](const auto& entry, int index) { return entry.index < index; });
+    return it != sparseTransferBefore.end() && it->index == vertex ? it->diff : nifly::Vector3();
+}
+
 void UndoHistory::ClearHistory() {
 	states.clear();
 	curIndex = UH_NONE;
@@ -23,13 +53,13 @@ void UndoHistory::DiscardStep(bool undo) {
 void UndoHistory::RenameTransferShape(const std::string& oldName, const std::string& newName) {
 	for (auto& state : states)
 		for (auto& shape : state->usss)
-			if (!shape.transferBefore.empty() && shape.shapeName == oldName)
+			if (shape.transferVertexCount && shape.shapeName == oldName)
 				shape.shapeName = newName;
 }
 
 void UndoHistory::RenameTransferSlider(const std::string& oldName, const std::string& newName) {
 	for (auto& state : states)
-		if (state->sliderName == oldName && !state->usss.empty() && !state->usss.front().transferBefore.empty())
+		if (state->sliderName == oldName && !state->usss.empty() && state->usss.front().transferVertexCount)
 			state->sliderName = newName;
 }
 

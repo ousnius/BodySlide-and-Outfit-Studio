@@ -386,6 +386,28 @@ void Mesh::BuildEdgeList() {
 	}
 }
 
+Vector3 Mesh::LiveVertexNormal(int vertex) {
+    Vector3 normal;
+    if (!verts || !tris || vertex < 0 || vertex >= nVerts)
+        return normal;
+    if (!vertEdges)
+        BuildEdgeList();
+
+    // MakeEdges emits three consecutive edges per triangle. Both edges at
+    // this vertex refer to the same face, which must contribute only once.
+    int last = -1;
+    for (int edge : vertEdges[vertex]) {
+        const int face = edge / 3;
+        if (face == last)
+            continue;
+        last = face;
+        const auto& tri = tris[face];
+        if (tri.p1 < nVerts && tri.p2 < nVerts && tri.p3 < nVerts)
+            normal += tri.trinormal(verts.get());
+    }
+    return normal;
+}
+
 void Mesh::QueueUpdate(const UpdateType& type) {
 	queueUpdate[type] = true;
 }

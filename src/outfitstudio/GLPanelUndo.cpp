@@ -22,8 +22,9 @@ bool wxGLPanel::RestoreMode(UndoStateProject* usp) {
     if (usp->undoType == UndoType::VertexPosition && !usp->sliderName.empty() && !usp->usss.empty()
         && std::all_of(usp->usss.begin(), usp->usss.end(), [](const UndoStateShape& state) {
             return !state.restDiffs.empty() && state.pointStartState.empty() && state.pointEndState.empty();
-        }))
+        })) {
         return false;
+    }
 
 	bool modeChanged = false;
 	UndoType undoType = usp->undoType;
@@ -347,7 +348,7 @@ void wxGLPanel::UpdateAfterSkeletonUndo() {
 }
 
 bool wxGLPanel::PrepareTransferReplay(UndoStateProject& state, bool undo) {
-	if (state.usss.empty() || state.usss.front().transferBefore.empty())
+	if (state.usss.empty() || !state.usss.front().transferVertexCount)
 		return true;
 
 	ProjectOperations ops(*os->project, os->editor);

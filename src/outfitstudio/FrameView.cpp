@@ -578,8 +578,9 @@ void OutfitStudioFrame::ShowTab(wxStateButton* tab, wxWindow* panel) {
 		if (other != panel)
 			other->Hide();
 	panel->Show();
-    if (glView)
+    if (glView) {
         UpdatePivotAnchorTools(glView->IsPivotAnchorCaptureActive(), !glView->IsPivotAnchorCaptureActive() && glView->HasPivotAnchors());
+    }
 
 	for (wxStateButton* other : {meshTabButton, boneTabButton, colorsTabButton, segmentTabButton, partitionTabButton, lightsTabButton})
 		if (other != tab)
