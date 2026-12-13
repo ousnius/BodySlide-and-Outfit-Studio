@@ -3082,3 +3082,65 @@ TEST_CASE("Transfer baselines preserve touched values and the original size", "[
         CHECK(state.sparseTransferBefore.empty());
     }
 }
+
+
+TEST_CASE("Mirrored gizmo transforms use model space across differently transformed meshes", "[GizmoOrigins]") {
+    const std::vector<Vector3> modelPoints{{2,0,0}, {-2,0,0}};
+    Mesh a, b;
+    b.SetXformMeshToModel({{1,2,0}, nifly::RotVecToMat({0.2f,0.8f,-1.0f}), 1.25f});
+    const std::vector<Mesh*> meshes{&a, &b};
+    for (Mesh* mesh : meshes) {
+        mesh->nVerts = static_cast<int>(modelPoints.size());
+        mesh->verts = std::make_unique<Vector3[]>(modelPoints.size());
+        mesh->mask = std::make_unique<float[]>(modelPoints.size());
+        for (size_t i = 0; i < modelPoints.size(); ++i) {
+            mesh->verts[i] = mesh->TransformPosModelToMesh(modelPoints[i]);
+            mesh->mask[i] = 0.0f;
+        }
+    }
+
+    auto checkTransform = [&](int type, const Vector3& dragOrigin,
+                              const Vector3& expectedRight, const Vector3& expectedLeft) {
+        TB_XForm brush;
+        brush.setMirror(true);
+        brush.SetMirrorPlaneX(0.0f);
+        brush.SetXFormType(type);
+
+        TweakPickInfo start{};
+        start.origin = {1,0,0};
+        start.center = {0,0,0};
+        start.normal = {0,0,1};
+        start.view = {1,0,0};
+
+        UndoStateProject undo;
+        undo.usss.resize(meshes.size());
+        brush.strokeInit(meshes, start, undo);
+
+        TweakPickInfo drag = start;
+        drag.origin = dragOrigin;
+        for (size_t i = 0; i < meshes.size(); ++i)
+            brush.brushAction(meshes[i], drag, nullptr, 0, undo.usss[i]);
+
+        for (Mesh* mesh : meshes) {
+            const Vector3 right = mesh->TransformPosMeshToModel(mesh->verts[0]);
+            const Vector3 left = mesh->TransformPosMeshToModel(mesh->verts[1]);
+            CHECK(right.x == Catch::Approx(expectedRight.x).margin(1e-4f));
+            CHECK(right.y == Catch::Approx(expectedRight.y).margin(1e-4f));
+            CHECK(right.z == Catch::Approx(expectedRight.z).margin(1e-4f));
+            CHECK(left.x == Catch::Approx(expectedLeft.x).margin(1e-4f));
+            CHECK(left.y == Catch::Approx(expectedLeft.y).margin(1e-4f));
+            CHECK(left.z == Catch::Approx(expectedLeft.z).margin(1e-4f));
+        }
+
+        for (size_t i = 0; i < meshes.size(); ++i)
+            brush.strokeEnd(meshes[i], undo.usss[i]);
+    };
+
+    // A mirrored translation must be identical in model space for both meshes.
+    checkTransform(0, {2,0,0}, {3,0,0}, {-3,0,0});
+
+    // A 45-degree rotation must preserve the X-mirrored relationship.
+    const float c = std::sqrt(0.5f);
+    checkTransform(1, {c,c,0}, {std::sqrt(2.0f),std::sqrt(2.0f),0},
+                   {-std::sqrt(2.0f),std::sqrt(2.0f),0});
+}
