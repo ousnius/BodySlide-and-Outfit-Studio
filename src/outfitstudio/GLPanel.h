@@ -63,6 +63,7 @@ public:
     }
 
     void BeginPivotAnchorCapture();
+    void SetGizmoXMirror(bool enabled) { gizmoXMirror = enabled; }
     void SetNormalOrientation(bool enabled) { normalOrientation = enabled; UpdateAttachedPivot(); }
     void SetShowOriginAxes(bool enabled) { showOriginAxes = enabled; UpdateAttachedPivot(); }
     void SetIndividualOrigins(bool enabled);
@@ -436,6 +437,7 @@ private:
     std::vector<PivotAnchor> attachedPivotAnchors;
     std::vector<PivotAnchor> pendingPivotAnchors;
     bool individualOrigins = false;
+    bool gizmoXMirror = false;
     bool normalOrientation = false;
     bool showOriginAxes = false;
     GizmoFrame gizmoFrame;

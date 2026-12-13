@@ -502,6 +502,11 @@ OutfitStudioFrame::OutfitStudioFrame(const wxPoint& pos, const wxSize& size) {
 	notesPane = dynamic_cast<wxCollapsiblePane*>(FindWindowByName("notesPane"));
 	projectNotes = (wxTextCtrl*)FindWindowByName("projectNotes");
     Bind(wxEVT_MENU, [this](wxCommandEvent& event) {
+        glView->SetGizmoXMirror(event.IsChecked());
+        menuBar->Check(XRCID("editGizmoXMirror"), event.IsChecked());
+        toolBarV->ToggleTool(XRCID("editGizmoXMirror"), event.IsChecked());
+    }, XRCID("editGizmoXMirror"));
+    Bind(wxEVT_MENU, [this](wxCommandEvent& event) {
         glView->SetIndividualOrigins(event.IsChecked());
         menuBar->Check(XRCID("editIndividualOrigins"), event.IsChecked());
         toolBarV->ToggleTool(XRCID("editIndividualOrigins"), event.IsChecked());

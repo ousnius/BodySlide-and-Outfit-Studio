@@ -1221,14 +1221,14 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 
     if (aligned)
         dv = activeFrame.ToLocal(dv);
-    const bool modelSpace = aligned || useInfluenceOrigins;
+    const bool modelSpace = aligned || useInfluenceOrigins || xformType == 2 || xformType == 3;
 
 	// Project dv onto movement axis (which is stored in pick.view)
 	dv.x *= pick.view.x;
 	dv.y *= pick.view.y;
 	dv.z *= pick.view.z;
 
-    // Individual-origin deltas are evaluated in model space around each anchor.
+    // Model-space transforms act on offsets relative to the shared or individual pivot.
     const Vector3 center = modelSpace ? Vector3() : m->TransformPosModelToMesh(pick.center);
 
 	Matrix4 xform;
@@ -1273,10 +1273,8 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 	else if (xformType == 3) {
 		xform.PushTranslate(center);
 
-        Vector3 a = modelSpace ? pick.origin - pick.center : m->TransformPosModelToMesh(pick.origin) - center;
-        Vector3 b = modelSpace ? pickInfo.origin - pick.center : m->TransformPosModelToMesh(pickInfo.origin) - center;
-        Vector3 dist = b - a;
-
+        // Use the unprojected model-space drag regardless of mesh scale or orientation.
+        const Vector3 dist = pickInfo.origin - pick.origin;
         float scale = aligned ? dist.dot(pick.view) : (dist.x + dist.y) / 2.0f;
 		scale = fabs(1.0f + scale / 10.0f);
 		if (scale > EPSILON)
@@ -1343,9 +1341,14 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
             endState[p] = m->verts[p] = end;
         }
     }
-    else if (aligned) {
+    else if (modelSpace) {
+        const float sourceX = !aligned && std::fabs(pick.center.x - mirrorPlaneX) > EPSILON
+            ? pick.center.x : pick.origin.x;
         auto apply = [&](const Vector3& point) {
-            return pick.center + activeFrame.ToModel(xform * activeFrame.ToLocal(point - pick.center));
+            const Vector3 offset = point - pick.center;
+            if (!aligned)
+                return pick.center + xform * offset;
+            return pick.center + activeFrame.ToModel(xform * activeFrame.ToLocal(offset));
         };
         for (int p = 0; p < meshCache->nCachedPoints; ++p) {
             const Vector3 start = startState[p];
@@ -1356,7 +1359,7 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
                 const Vector3 reflected = reflectX(apply(reflectX(model)));
                 if (fabs(side) <= EPSILON)
                     target = (target + reflected) * 0.5f;
-                else if ((side < 0) != (pick.origin.x < mirrorPlaneX))
+                else if ((side < 0) != (sourceX < mirrorPlaneX))
                     target = reflected;
             }
             const float weight = m->mask ? 1.0f - m->mask[p] : 1.0f;

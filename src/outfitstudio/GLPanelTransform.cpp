@@ -188,7 +188,7 @@ bool wxGLPanel::StartTransform(const wxPoint& screenPos) {
 	else
 		return false;
 
-    translateBrush.setMirror(!nodesMode && !bonesMode && GetToolOptionXMirror());
+    translateBrush.setMirror(!nodesMode && !bonesMode && gizmoXMirror);
 
 	if (!nodesMode && !bonesMode) {
         std::vector<TweakBrushInfluenceOrigin> influenceOrigins;

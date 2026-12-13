@@ -2689,3 +2689,54 @@ TEST_CASE("Shared pivot rotation follows one model-space arc across transformed 
         CHECK(mesh->TransformPosMeshToModel(mesh->verts[2]).DistanceTo(opposite) < 1e-4f);
     }
 }
+
+TEST_CASE("Shared pivot scaling uses model axes and drag distance across meshes", "[GizmoOrigins]") {
+    Mesh identity, translated, rotated, scaled;
+    nifly::MatTransform transform;
+    transform.translation = {10,0,0};
+    translated.SetXformMeshToModel(transform);
+    transform.rotation = nifly::RotVecToMat({0,0,1.5707963f});
+    rotated.SetXformMeshToModel(transform);
+    transform.rotation = nifly::MatTransform{}.rotation;
+    transform.scale = 2;
+    scaled.SetXformMeshToModel(transform);
+
+    bool mirror = false;
+    bool uniform = false;
+    SECTION("Global X") {}
+    SECTION("Global X with mirror") { mirror = true; }
+    SECTION("Uniform") { uniform = true; }
+    SECTION("Uniform with mirror") { uniform = mirror = true; }
+
+    TweakPickInfo start{}, end{};
+    start.center = {10,0,0};
+    start.origin = {11,0,0};
+    start.view = {1,0,0};
+    end.origin = {21,10,0};
+    const std::vector<Mesh*> meshes{&identity, &translated, &rotated, &scaled};
+    for (auto* mesh : meshes) {
+        mesh->nVerts = 3;
+        mesh->verts = std::make_unique<Vector3[]>(3);
+        mesh->verts[0] = mesh->TransformPosModelToMesh({11,2,3});
+        mesh->verts[1] = mesh->TransformPosModelToMesh(start.center);
+        mesh->verts[2] = mesh->TransformPosModelToMesh({9,2,3});
+    }
+
+    TB_XForm brush;
+    brush.SetXFormType(uniform ? 3 : 2);
+    brush.setMirror(mirror);
+    brush.SetMirrorPlaneX(start.center.x);
+    UndoStateProject undo;
+    undo.usss.resize(meshes.size());
+    brush.strokeInit(meshes, start, undo);
+    for (size_t i = 0; i < meshes.size(); ++i) {
+        CAPTURE(i);
+        Mesh* mesh = meshes[i];
+        brush.brushAction(mesh, end, nullptr, 0, undo.usss[i]);
+        const float y = uniform ? 4 : 2;
+        const float z = uniform ? 6 : 3;
+        CHECK(mesh->TransformPosMeshToModel(mesh->verts[0]).DistanceTo({12,y,z}) < 1e-4f);
+        CHECK(mesh->TransformPosMeshToModel(mesh->verts[1]).DistanceTo(start.center) < 1e-4f);
+        CHECK(mesh->TransformPosMeshToModel(mesh->verts[2]).DistanceTo({8,y,z}) < 1e-4f);
+    }
+}
