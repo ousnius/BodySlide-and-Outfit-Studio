@@ -1168,12 +1168,8 @@ bool TB_XForm::ConfigureIndividualOrigins(const std::vector<TweakBrushInfluenceO
     if (influenceOrigins.empty())
         return false;
     mirrorPlaneX = influenceOrigins.size() == 1 ? 0.0f : centerX;
-    // A centered origin has no handedness until the initial gizmo hit.
-    auto centered = [this](const TweakBrushInfluenceOrigin& origin) {
-        return std::fabs(origin.position.x - mirrorPlaneX) <= EPSILON;
-    };
-    mirrorFromPick = active >= 0 ? centered(influenceOrigins[active])
-                                 : std::any_of(influenceOrigins.begin(), influenceOrigins.end(), centered);
+    // Only an explicitly selected off-plane origin overrides the initial gizmo pick.
+    mirrorFromPick = active < 0 || std::fabs(influenceOrigins[active].position.x - mirrorPlaneX) <= EPSILON;
     mirrorFromRight = active >= 0 && influenceOrigins[active].position.x > mirrorPlaneX;
     return true;
 }

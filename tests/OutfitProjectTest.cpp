@@ -2486,6 +2486,41 @@ TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo strok
         CHECK(mesh.verts[1].x == Catch::Approx(0));
         CHECK(mesh.verts[2].x == Catch::Approx(expectedRadius));
     }
+    SECTION("An unselected pair follows the initial pick unless an off-plane origin is selected") {
+        start.center = {0,0,0};
+        int selected = -1;
+        float expected = 4;
+        SECTION("Positive pick") {}
+        SECTION("Negative pick") {
+            start.origin.x = -4;
+            end.origin.x = -3;
+            expected = 2;
+        }
+        SECTION("Selected left origin overrides positive pick") {
+            selected = 0;
+            expected = 2;
+        }
+        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},1}, {{3,0,0},1}}, selected, 0));
+        run(0);
+        CHECK(mesh.verts[0].x == Catch::Approx(-expected));
+        CHECK(mesh.verts[2].x == Catch::Approx(expected));
+    }
+    SECTION("Manual Pivot uses global X after an aligned individual transform") {
+        const GizmoFrame tilted{{0,1,0}, {-1,0,0}, {0,0,1}};
+        brush.SetFrame(tilted, true);
+        REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 0.5f, tilted}}, 0, 0));
+        end.origin = {4,1,0};
+        run(0);
+        REQUIRE(mesh.verts[2].y == Catch::Approx(1));
+        const Vector3 leftBeforePivot = mesh.verts[0];
+        brush.ConfigureManualPivot();
+        end.origin = {5,0,0};
+        brush.strokeInit({&mesh}, start, undo);
+        brush.brushAction(&mesh, end, nullptr, 0, undo.usss[0]);
+        CHECK(mesh.verts[0].DistanceTo(leftBeforePivot + Vector3(1,0,0)) < 1e-4f);
+        CHECK(mesh.verts[2].DistanceTo({4,1,0}) < 1e-4f);
+        CHECK(mesh.verts[3].DistanceTo({5,0,0}) < 1e-4f);
+    }
     SECTION("Single off-center anchor reflects translation") {
         REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 1.5f}}, 0, start.center.x));
         run(0);

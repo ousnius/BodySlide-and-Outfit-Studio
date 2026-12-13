@@ -437,7 +437,6 @@ static bool IsMenuOnlyTool(const char* name) {
 
 static bool IsVerticalToolBarTool(const char* name) {
     return strcmp(name, "btnTransform") == 0 || strcmp(name, "btnPivot") == 0
-        || strcmp(name, "btnEditPivotAnchors") == 0 || strcmp(name, "btnClearPivotAnchors") == 0
         || strcmp(name, "btnVertexEdit") == 0;
 }
 
@@ -548,8 +547,6 @@ void OutfitStudioFrame::EnableStandardTools() {
 	CheckTool("btnInflateBrush");
 	EnableTools({"btnTransform",
 				 "btnPivot",
-                 "btnEditPivotAnchors",
-                 "btnClearPivotAnchors",
 				 "btnVertexEdit",
 				 "btnInflateBrush",
 				 "btnDeflateBrush",
@@ -614,7 +611,7 @@ void OutfitStudioFrame::EnterBoneTab() {
 
 	CheckTool("btnWeightBrush");
 	EnableTools({"btnWeightBrush", "btnInflateBrush", "btnDeflateBrush", "btnMoveBrush", "btnSmoothBrush", "btnUndiffBrush", "btnMoveVertexTool"}, true);
-    EnableTools({"btnColorBrush", "btnAlphaBrush", "btnPivot", "btnEditPivotAnchors", "btnClearPivotAnchors", "btnVertexEdit", "btnCollapseVertex", "btnFlipEdgeTool", "btnSplitEdgeTool", "deleteVerts", "refineMesh"},
+    EnableTools({"btnColorBrush", "btnAlphaBrush", "btnPivot", "btnVertexEdit", "btnCollapseVertex", "btnFlipEdgeTool", "btnSplitEdgeTool", "deleteVerts", "refineMesh"},
 				false);
 
 	segPartEditor->SetNoSubMeshes();
@@ -640,8 +637,6 @@ void OutfitStudioFrame::EnterColorsTab() {
 	EnableTools({"btnWeightBrush",
 				 "btnTransform",
 				 "btnPivot",
-                 "btnEditPivotAnchors",
-                 "btnClearPivotAnchors",
 				 "btnVertexEdit",
 				 "btnInflateBrush",
 				 "btnDeflateBrush",
@@ -669,8 +664,6 @@ void OutfitStudioFrame::EnterSegmentPartitionMode() {
 	EnableTools({"btnSelect",
 				 "btnTransform",
 				 "btnPivot",
-                 "btnEditPivotAnchors",
-                 "btnClearPivotAnchors",
 				 "btnVertexEdit",
 				 "btnInflateBrush",
 				 "btnDeflateBrush",

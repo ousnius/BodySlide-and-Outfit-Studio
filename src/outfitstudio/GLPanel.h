@@ -446,6 +446,7 @@ private:
     bool isSelectingPivotAnchor = false;
     bool isAdjustingPivotAnchorRadius = false;
     int selectedPivotAnchorIndex = -1;
+    int pivotSelectionBeforeCapture = -1;
     nifly::Vector3 pivotAnchorRadiusDragOrigin;
     nifly::Vector3 pivotAnchorRadiusDragNormal;
     float pivotAnchorRadiusDragPlaneDist = 0.0f;

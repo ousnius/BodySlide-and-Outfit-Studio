@@ -547,7 +547,7 @@ bool wxGLPanel::StartPivotPosition(const wxPoint& screenPos) {
 
 	std::string mname = hitMesh->shapeName;
 	if (mname.find("PivotMesh") != std::string::npos) {
-		translateBrush.SetXFormType(0);
+		translateBrush.ConfigureManualPivot();
 		switch (mname[0]) {
 			case 'X':
 				tpi.view = Vector3(1.0f, 0.0f, 0.0f);
@@ -566,7 +566,6 @@ bool wxGLPanel::StartPivotPosition(const wxPoint& screenPos) {
 	else
 		return false;
 
-    translateBrush.setMirror(false);
 	std::vector<Mesh*> strokeMeshes{hitMesh};
 	activeStroke = std::make_unique<TweakStroke>(strokeMeshes, &translateBrush, *os->editor.undoHistory.PushState());
 	activeStroke->beginStroke(tpi);
@@ -854,8 +853,10 @@ void wxGLPanel::UpdateAttachedPivot() {
 
     Vector3 center;
     if (pivotAnchorCaptureActive) {
-        if (pendingPivotAnchors.empty())
+        if (pendingPivotAnchors.empty()) {
+            gls.RenderOneFrame();
             return;
+        }
         if (!ResolvePivotAnchorCenter(pendingPivotAnchors, center))
             return;
         UpdateAttachedPivotMarkers(center);
@@ -1089,7 +1090,7 @@ void wxGLPanel::CancelPivotAnchorCapture() {
         return;
     pivotAnchorCaptureActive = false;
     pendingPivotAnchors.clear();
-    selectedPivotAnchorIndex = -1;
+    selectedPivotAnchorIndex = pivotSelectionBeforeCapture;
     UpdateAttachedPivot();
     if (os) {
         os->UpdatePivotAnchorTools(false, !attachedPivotAnchors.empty());
@@ -1098,8 +1099,9 @@ void wxGLPanel::CancelPivotAnchorCapture() {
 }
 
 void wxGLPanel::BeginPivotAnchorCapture() {
-    if (!os || (os->animation && os->animation->IsPlaying()) || (os->physicsPreview && os->physicsPreview->IsPumping()))
+    if (pivotAnchorCaptureActive || !os || (os->animation && os->animation->IsPlaying()) || (os->physicsPreview && os->physicsPreview->IsPumping()))
         return;
+    pivotSelectionBeforeCapture = selectedPivotAnchorIndex;
     pendingPivotAnchors = attachedPivotAnchors;
     pivotAnchorCaptureActive = true;
     selectedPivotAnchorIndex = -1;
@@ -1133,7 +1135,7 @@ void wxGLPanel::CommitPivotAnchorCapture() {
     if (!pivotAnchorCaptureActive)
         return;
     if (pendingPivotAnchors.empty()) {
-        CancelPivotAnchorCapture();
+        ClearPivotAnchors();
         return;
     }
     attachedPivotAnchors = pendingPivotAnchors;

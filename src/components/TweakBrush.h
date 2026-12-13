@@ -400,6 +400,12 @@ public:
         aligned = enabled;
         mirrorFromRight = fromRight;
     }
+    void ConfigureManualPivot() {
+        SetXFormType(0);
+        SetFrame({}, false);
+        ClearInfluenceOrigins();
+        setMirror(false);
+    }
     bool ConfigureIndividualOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins, int selected, float centerX);
     void SetMirrorPlaneX(float x) { mirrorPlaneX = x; }
     void SetInfluenceOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins) {
