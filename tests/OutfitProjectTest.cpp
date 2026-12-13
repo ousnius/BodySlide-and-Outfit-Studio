@@ -3099,8 +3099,11 @@ TEST_CASE("Mirrored gizmo transforms use model space across differently transfor
         }
     }
 
+    const std::vector<TweakBrushInfluenceOrigin> twoOrigins{{{-2,0,0},2,{}}, {{2,0,0},2,{}}};
+    const std::vector<TweakBrushInfluenceOrigin> oneOrigin{{{2,0,0},2,{}}};
     auto checkTransform = [&](int type, const Vector3& dragOrigin,
-                              const Vector3& expectedRight, const Vector3& expectedLeft) {
+                              const Vector3& expectedRight, const Vector3& expectedLeft,
+                              const std::vector<TweakBrushInfluenceOrigin>& origins, int selected) {
         for (Mesh* mesh : meshes)
             for (size_t i = 0; i < modelPoints.size(); ++i)
                 mesh->verts[i] = mesh->TransformPosModelToMesh(modelPoints[i]);
@@ -3187,7 +3190,7 @@ TEST_CASE("Mirrored individual origins apply symmetric transforms across differe
         TB_XForm brush;
         brush.setMirror(true);
         brush.SetXFormType(type);
-        REQUIRE(brush.ConfigureIndividualOrigins({{{-2,0,0},2,{}}, {{2,0,0},2,{}}}, 1));
+        REQUIRE(brush.ConfigureIndividualOrigins(origins, selected));
 
         TweakPickInfo start{};
         start.origin = {1,0,0};
@@ -3219,10 +3222,13 @@ TEST_CASE("Mirrored individual origins apply symmetric transforms across differe
             brush.strokeEnd(meshes[i], undo.usss[i]);
     };
 
-    // The selected right anchor moves right; its left counterpart mirrors it.
-    checkTransform(0, {2,0,0}, {3,1,0}, {-3,1,0});
+    // Two explicit anchors assign the opposite region to a mirrored frame.
+    checkTransform(0, {2,0,0}, {3,1,0}, {-3,1,0}, twoOrigins, 1);
 
-    // Each anchor rotates its own influence region while preserving X symmetry.
     const float c = std::sqrt(0.5f);
-    checkTransform(1, {c,c,0}, {2-c,c,0}, {-2+c,c,0});
+    checkTransform(1, {c,c,0}, {2-c,c,0}, {-2+c,c,0}, twoOrigins, 1);
+
+    // A single right-side anchor must create a reflected left-side region.
+    checkTransform(0, {2,0,0}, {3,1,0}, {-3,1,0}, oneOrigin, 0);
+    checkTransform(1, {c,c,0}, {2-c,c,0}, {-2+c,c,0}, oneOrigin, 0);
 }
