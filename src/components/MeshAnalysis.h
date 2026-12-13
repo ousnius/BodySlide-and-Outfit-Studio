@@ -232,10 +232,10 @@ std::vector<int> DetectTransferAnchors(const std::vector<nifly::Vector3>& source
 bool AssignTransferParts(const std::vector<nifly::Vector3>& target, const std::vector<nifly::Triangle>& triangles,
                          const std::vector<nifly::Vector3>& pivots, std::vector<size_t>& owner,
                          std::vector<size_t>* selectionCounts = nullptr);
-// A stationary target still needs a negative change to remove a previous morph.
+// Report each stationary anchor group whose previous morph will be removed.
 bool TransferChanges(const std::vector<nifly::Vector3>& points, const std::vector<size_t>& groups,
                      const std::vector<RigidMotion>& motions, const nifly::MatTransform& toLocal,
-                     const std::vector<nifly::Vector3>& previous, bool replace, double& rms, bool& clears,
+                     const std::vector<nifly::Vector3>& previous, bool replace, double& rms, std::vector<size_t>& clearedGroups,
                      std::unordered_map<uint16_t, nifly::Vector3>* changes = nullptr);
 bool FitTransfer(const std::vector<nifly::Vector3>& body, const std::vector<nifly::Triangle>& surface,
                  const std::vector<nifly::Vector3>& delta, const std::vector<int>& anchors,

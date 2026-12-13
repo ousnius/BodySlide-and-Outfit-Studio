@@ -6,6 +6,7 @@ See the included LICENSE file
 #pragma once
 
 #include "Object3d.hpp"
+#include <algorithm>
 #include <cmath>
 
 struct GizmoFrame {
@@ -68,4 +69,13 @@ inline nifly::Vector3 TransformOriginPoint(const nifly::Vector3& model, const ni
     if (std::fabs(center.x - planeX) <= nifly::EPSILON && (side > 0) != fromRight)
         return reflect(apply(reflect(model)));
     return apply(model);
+}
+
+// Measure against the projected ring edge, including its endpoints.
+inline float OriginSegmentDistance(nifly::Vector2 point, nifly::Vector2 start, nifly::Vector2 end) {
+    const auto edge = end - start;
+    const auto offset = point - start;
+    const float length2 = edge.u * edge.u + edge.v * edge.v;
+    const float t = length2 > 0 ? std::clamp((offset.u * edge.u + offset.v * edge.v) / length2, 0.0f, 1.0f) : 0.0f;
+    return std::hypot(offset.u - t * edge.u, offset.v - t * edge.v);
 }

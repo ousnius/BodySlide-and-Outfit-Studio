@@ -406,7 +406,7 @@ public:
         ClearInfluenceOrigins();
         setMirror(false);
     }
-    bool ConfigureIndividualOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins, int selected, float centerX);
+    bool ConfigureIndividualOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins, int selected);
     void SetMirrorPlaneX(float x) { mirrorPlaneX = x; }
     void SetInfluenceOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins) {
         mirrorFromPick = false;

@@ -703,3 +703,57 @@ TEST_CASE("Cursor depth favors the front mesh even when its vertices are farther
     CHECK(backFirst.Accept(eye, farHit));
     CHECK(backFirst.Accept(eye, nearHit));
 }
+
+#include "components/StarfieldSpace.h"
+
+TEST_CASE("A moving group cannot hide a stationary replacement on the same shape", "[Transfer]") {
+    using namespace MeshAnalysis;
+    const std::vector<Vector3> points{{-2,0,0}, {-1,0,0}, {2,0,0}};
+    const std::vector<Vector3> prior{{0,2,0}, {}, {}};
+    std::vector<RigidMotion> motions(2);
+    motions[1].movement = {0,1,0};
+    double rms;
+    std::vector<size_t> cleared;
+    std::unordered_map<uint16_t, Vector3> changes;
+    CHECK_FALSE(TransferChanges(points, {0,0,1}, motions, {}, prior, false, rms, cleared));
+    REQUIRE(TransferChanges(points, {0,0,1}, motions, {}, prior, true, rms, cleared));
+    CHECK(cleared == std::vector<size_t>{0});
+    REQUIRE(TransferChanges(points, {0,0,1}, motions, {}, prior, true, rms, cleared, &changes));
+    CHECK(cleared == std::vector<size_t>{0});
+    CHECK(changes.at(0).y == -2);
+    CHECK(changes.at(2).y == 1);
+    REQUIRE(TransferChanges(points, {0,0,1}, motions, {}, {{},{},{}}, true, rms, cleared));
+    CHECK(cleared.empty());
+}
+
+TEST_CASE("Centroid fitting follows the patch mean while anchored fitting pins the vertex", "[Transfer]") {
+    using namespace MeshAnalysis;
+    std::vector<Vector3> points{{3,4,0}, {4,4,0}, {3,5,0}};
+    const std::vector<Vector3> delta{{}, {1,0,0}, {}};
+    const auto center = (points[0] + points[1] + points[2]) / 3.f;
+    std::vector<RigidMotion> motions;
+    REQUIRE(FitTransfer(points, {{0,1,2}}, delta, {0}, TransferMode::Centroid, false, motions));
+    CHECK(motions[0].Delta(center).DistanceTo({1.f/3,0,0}) < 1e-5f);
+    CHECK(motions[0].fit.samples == 3);
+    REQUIRE(FitTransfer(points, {{0,1,2}}, delta, {0}, TransferMode::Anchored, false, motions));
+    CHECK(motions[0].Delta(points[0]).IsZero(true));
+}
+
+TEST_CASE("Auto pairs need both sides and use editor placement for skinned Starfield meshes", "[Transfer]") {
+    using namespace MeshAnalysis;
+    const std::vector<Vector3> points{{-2,0,0}, {}, {2,0,0}};
+    CHECK(DetectTransferAnchors(points, {{},{2,0,0}}, true).empty());
+    CHECK(DetectTransferAnchors({{}, {2,0,0}}, points, true).empty());
+    CHECK(DetectTransferAnchors(points, {{-0.2f,0,0},{0.2f,0,0}}, true) == std::vector<int>{0,2});
+    CHECK(DetectTransferAnchors(points, {{}}, false) == std::vector<int>{1});
+    nifly::MatTransform skin;
+    skin.translation = {1,0,0};
+    const auto placed = ShapeToGlobalForConform(skin, true, true).ApplyTransform({});
+    CHECK(DetectTransferAnchors({{1,0,0},{70,0,0}}, {placed}, false) == std::vector<int>{1});
+}
+
+TEST_CASE("Origin radius picking covers gaps between samples and degenerate edges", "[Origins]") {
+    CHECK(OriginSegmentDistance({13,1}, {0,0}, {26,0}) == Catch::Approx(1.f));
+    CHECK(OriginSegmentDistance({34,0}, {0,0}, {26,0}) == Catch::Approx(8.f));
+    CHECK(OriginSegmentDistance({3,4}, {}, {}) == Catch::Approx(5.f));
+}

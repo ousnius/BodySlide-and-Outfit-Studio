@@ -2484,7 +2484,7 @@ TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo strok
                     std::vector<TweakBrushInfluenceOrigin> origins{{start.center, 0.5f, right}};
                     if (!automatic)
                         origins.push_back({mesh.verts[0], 0.5f, left});
-                    REQUIRE(brush.ConfigureIndividualOrigins(origins, 0, 0));
+                    REQUIRE(brush.ConfigureIndividualOrigins(origins, 0));
                     start.view = {};
                     start.view[axis] = 1;
                     const auto move = right.ToModel(start.view);
@@ -2519,7 +2519,7 @@ TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo strok
             end.origin = {0.5f,0,0};
             expectedRadius = 2;
         }
-        REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 5}}, selected, 0));
+        REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 5}}, selected));
         run(0);
         CHECK(mesh.verts[0].x == Catch::Approx(-expectedRadius));
         CHECK(mesh.verts[1].x == Catch::Approx(0));
@@ -2539,7 +2539,7 @@ TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo strok
             selected = 0;
             expected = 2;
         }
-        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},1}, {{3,0,0},1}}, selected, 0));
+        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},1}, {{3,0,0},1}}, selected));
         run(0);
         CHECK(mesh.verts[0].x == Catch::Approx(-expected));
         CHECK(mesh.verts[2].x == Catch::Approx(expected));
@@ -2547,7 +2547,7 @@ TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo strok
     SECTION("Manual Pivot uses global X after an aligned individual transform") {
         const GizmoFrame tilted{{0,1,0}, {-1,0,0}, {0,0,1}};
         brush.SetFrame(tilted, true);
-        REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 0.5f, tilted}}, 0, 0));
+        REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 0.5f, tilted}}, 0));
         end.origin = {4,1,0};
         run(0);
         REQUIRE(mesh.verts[2].y == Catch::Approx(1));
@@ -2561,30 +2561,56 @@ TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo strok
         CHECK(mesh.verts[3].DistanceTo({5,0,0}) < 1e-4f);
     }
     SECTION("Single off-center anchor reflects translation") {
-        REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 1.5f}}, 0, start.center.x));
+        REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 1.5f}}, 0));
         run(0);
         CHECK(mesh.verts[0].x == Catch::Approx(-4));
         CHECK(mesh.verts[2].x == Catch::Approx(4));
     }
     SECTION("A disabled opposite anchor does not suppress reflected rotation") {
-        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},0}, {start.center,1.5f}}, 1, 0));
+        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},0}, {start.center,1.5f}}, 1));
         end.origin = {3,1,0};
         run(1);
         CHECK(mesh.verts[1].DistanceTo({-3,1,0}) < 1e-4f);
         CHECK(mesh.verts[3].DistanceTo({3,1,0}) < 1e-4f);
     }
     SECTION("Selected right anchor drives both sides without normal orientation") {
-        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},0.5f}, {start.center,0.5f}}, 1, 0));
+        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},0.5f}, {start.center,0.5f}}, 1));
         run(0);
         CHECK(mesh.verts[0].x == Catch::Approx(-4));
         CHECK(mesh.verts[2].x == Catch::Approx(4));
         CHECK(mesh.verts[3].x == Catch::Approx(4));
     }
     SECTION("No positive radius means no stroke or fallback whole-mesh transform") {
-        REQUIRE_FALSE(brush.ConfigureIndividualOrigins({{start.center,0}}, 0, start.center.x));
+        REQUIRE_FALSE(brush.ConfigureIndividualOrigins({{start.center,0}}, 0));
         run(0);
         CHECK(mesh.verts[2].x == Catch::Approx(3));
     }
+}
+
+TEST_CASE("Transfer analysis and application agree without a dialog", "[OutfitProject][Transfer]") {
+    ProjectFixture f;
+    SliderTransferTarget target;
+    target.shape = f.skirt;
+    std::vector<Vector3> source;
+    nifly::MatTransform sourceTransform, targetTransform;
+    REQUIRE(f.ops.GetTransferGeometry(f.body, source, sourceTransform));
+    REQUIRE(f.ops.GetTransferGeometry(f.skirt, target.points, targetTransform));
+    target.toLocal = targetTransform.InverseTransform();
+    target.groups.resize(target.points.size(), 0);
+    SliderTransferBatch batch;
+    batch.name = "Grow";
+    REQUIRE(f.ops.PlanSliderTransfer(f.body, source, {}, sourceTransform, {0}, MeshAnalysis::TransferMode::Move,
+                                     {target}, false, batch) == TransferStatus::Ready);
+    REQUIRE(batch.targets.size() == 1);
+    CHECK(batch.targets.front().clearedGroups.empty());
+    SliderTransferBatch::Match match{};
+    std::unordered_map<uint16_t, Vector3> changes;
+    REQUIRE(f.ops.CalculateSliderTransfer(batch, target, false, match, &changes));
+    CHECK(match.rms == Catch::Approx(batch.targets.front().rms));
+    CHECK(changes.size() == target.points.size());
+    UndoStateProject undo;
+    REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, batch.name, changes, undo).ok);
+    CHECK_FALSE(f.ops.CalculateSliderTransfer(batch, target, false, match));
 }
 
 TEST_CASE("Split NIF targets share anchor coverage and undo stationary replacement", "[OutfitProject][Transfer]") {
@@ -2619,15 +2645,15 @@ TEST_CASE("Split NIF targets share anchor coverage and undo stationary replaceme
     REQUIRE(f.ops.GetSliderDeltas(right, "Grow", rightOld).ok);
     std::unordered_map<uint16_t,Vector3> changes;
     double rms;
-    bool clears;
+    std::vector<size_t> clearedGroups;
     UndoStateProject step;
-    REQUIRE(TransferChanges(leftPoints, leftGroups, motions, {}, leftOld, false, rms, clears, &changes));
-    CHECK_FALSE(clears);
+    REQUIRE(TransferChanges(leftPoints, leftGroups, motions, {}, leftOld, false, rms, clearedGroups, &changes));
+    CHECK(clearedGroups.empty());
     REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, "Grow", changes, step).ok);
-    CHECK_FALSE(TransferChanges(rightPoints, rightGroups, motions, {}, rightOld, false, rms, clears, &changes));
+    CHECK_FALSE(TransferChanges(rightPoints, rightGroups, motions, {}, rightOld, false, rms, clearedGroups, &changes));
     CHECK(changes.empty());
-    REQUIRE(TransferChanges(rightPoints, rightGroups, motions, {}, rightOld, true, rms, clears, &changes));
-    CHECK(clears);
+    REQUIRE(TransferChanges(rightPoints, rightGroups, motions, {}, rightOld, true, rms, clearedGroups, &changes));
+    CHECK(clearedGroups == std::vector<size_t>{1});
     REQUIRE(f.ops.ChangeSliderDeltas(right, "Grow", changes, step).ok);
     REQUIRE(step.usss.size() == 2);
     auto verify = [&](bool applied) {
@@ -2639,7 +2665,7 @@ TEST_CASE("Split NIF targets share anchor coverage and undo stationary replaceme
         for (size_t i = 0; i < rightNow.size(); i++)
             CHECK((rightNow[i] - (applied ? Vector3() : rightOld[i])).IsZero(true));
         if (applied)
-            CHECK_FALSE(TransferChanges(rightPoints, rightGroups, motions, {}, rightNow, true, rms, clears));
+            CHECK_FALSE(TransferChanges(rightPoints, rightGroups, motions, {}, rightNow, true, rms, clearedGroups));
     };
     verify(true);
     f.ops.ApplyShapeEdits(step, true);
@@ -2777,5 +2803,57 @@ TEST_CASE("Shared pivot scaling uses model axes and drag distance across meshes"
         CHECK(mesh->TransformPosMeshToModel(mesh->verts[0]).DistanceTo({12,y,z}) < 1e-4f);
         CHECK(mesh->TransformPosMeshToModel(mesh->verts[1]).DistanceTo(start.center) < 1e-4f);
         CHECK(mesh->TransformPosMeshToModel(mesh->verts[2]).DistanceTo({8,y,z}) < 1e-4f);
+    }
+}
+
+TEST_CASE("Gizmo strokes ignore disabled anchors and singular input", "[GizmoOrigins]") {
+    Mesh mesh;
+    mesh.nVerts = 2;
+    mesh.verts = std::make_unique<Vector3[]>(2);
+    mesh.verts[0] = {-3,0,0};
+    mesh.verts[1] = {3,0,0};
+    TB_XForm brush;
+    brush.setMirror(false);
+    UndoStateProject undo;
+    undo.usss.resize(1);
+    TweakPickInfo start{}, end{};
+    start.origin = {1,0,0};
+    start.view = {1,0,0};
+    start.normal = {0,0,1};
+    auto update = [&]() { brush.brushAction(&mesh, end, nullptr, 0, undo.usss[0]); };
+    SECTION("A disabled third origin cannot shift the mirror plane") {
+        brush.setMirror(true);
+        REQUIRE(brush.ConfigureIndividualOrigins({{{-3,0,0},1}, {{3,0,0},1}, {{15,0,0},0}}, 1));
+        brush.strokeInit({&mesh}, start, undo);
+        end.origin = {2,0,0};
+        update();
+        CHECK(mesh.verts[0].x == Catch::Approx(-4));
+        CHECK(mesh.verts[1].x == Catch::Approx(4));
+    }
+    SECTION("Crossing zero scale keeps a positive extent on each axis") {
+        brush.SetXFormType(2);
+        for (int axis = 0; axis < 3; ++axis) {
+            start.view = {};
+            start.view[axis] = 1;
+            mesh.verts[1] = start.view;
+            brush.strokeInit({&mesh}, start, undo);
+            end.origin = start.origin - start.view * 10;
+            update();
+            CHECK(mesh.verts[1][axis] == Catch::Approx(nifly::EPSILON).margin(1e-6f));
+        }
+    }
+    SECTION("A drag through the pivot preserves the last valid rotation and resumes") {
+        brush.SetXFormType(1);
+        brush.strokeInit({&mesh}, start, undo);
+        end.origin = {1,1,0};
+        update();
+        const auto last = mesh.verts[1];
+        REQUIRE(last.y == Catch::Approx(3.f / std::sqrt(2.f)));
+        end.origin = start.center;
+        update();
+        CHECK(mesh.verts[1] == last);
+        end.origin = {0,1,0};
+        update();
+        CHECK(mesh.verts[1].y == Catch::Approx(3));
     }
 }

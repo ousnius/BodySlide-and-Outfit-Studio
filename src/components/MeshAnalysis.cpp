@@ -905,10 +905,13 @@ std::vector<int> ReadAnchorPreset(const std::string& data, size_t count, const s
 std::vector<int> DetectTransferAnchors(const std::vector<Vector3>& source, const std::vector<Vector3>& target, bool paired) {
     std::vector<int> anchors;
     for (int side = 0; side < (paired ? 2 : 1); side++) {
+        auto onSide = [paired, side](const Vector3& v) {
+            return !paired || (side == 0 ? v.x < -EPSILON : v.x > EPSILON);
+        };
         Vector3 mean;
         size_t count = 0;
         for (auto& v : target)
-            if (!paired || (v.x > 0) == (side == 1)) {
+            if (onSide(v)) {
                 mean += v;
                 count++;
             }
@@ -918,7 +921,7 @@ std::vector<int> DetectTransferAnchors(const std::vector<Vector3>& source, const
         float best = FLT_MAX;
         int id = -1;
         for (size_t i = 0; i < source.size(); i++) {
-            if (paired && (source[i].x > 0) != (side == 1))
+            if (!onSide(source[i]))
                 continue;
             float distance = (source[i] - mean).length2();
             if (distance < best) {
@@ -978,15 +981,17 @@ Vector3 RigidMotion::Delta(const Vector3& point) const {
 
 bool TransferChanges(const std::vector<Vector3>& points, const std::vector<size_t>& groups,
                      const std::vector<RigidMotion>& motions, const MatTransform& toLocal,
-                     const std::vector<Vector3>& previous, bool replace, double& rms, bool& clears,
+                     const std::vector<Vector3>& previous, bool replace, double& rms, std::vector<size_t>& clearedGroups,
                      std::unordered_map<uint16_t, Vector3>* changes) {
     rms = 0;
-    clears = false;
+    clearedGroups.clear();
     if (changes)
         changes->clear();
     if (points.empty() || points.size() > UINT16_MAX || groups.size() != points.size() || previous.size() != points.size())
         return false;
-    bool moved = false, different = false;
+    if (motions.empty() || motions.size() > 2)
+        return false;
+    std::array<bool, 2> moved{}, changed{};
     std::unordered_map<uint16_t, Vector3> pending;
     double sum = 0;
     for (size_t i = 0; i < points.size(); i++) {
@@ -996,19 +1001,21 @@ bool TransferChanges(const std::vector<Vector3>& points, const std::vector<size_
         auto diff = delta - previous[i];
         if (!std::isfinite(diff.length2()))
             return false;
-        moved |= !delta.IsZero(true);
+        moved[groups[i]] |= !delta.IsZero(true);
         if (!diff.IsZero(true)) {
-            different = true;
+            changed[groups[i]] = true;
             if (changes)
                 pending.emplace(static_cast<uint16_t>(i), diff);
         }
         sum += diff.length2();
     }
     rms = std::sqrt(sum / points.size());
-    clears = different && !moved;
+    for (size_t k = 0; k < motions.size(); ++k)
+        if (changed[k] && !moved[k])
+            clearedGroups.push_back(k);
     if (changes)
         changes->swap(pending);
-    return different;
+    return changed[0] || changed[1];
 }
 
 bool FitTransfer(const std::vector<Vector3>& body, const std::vector<Triangle>& surface,
@@ -1115,11 +1122,13 @@ bool FitTransfer(const std::vector<Vector3>& body, const std::vector<Triangle>& 
                     to.push_back(to[i] * -1.0f);
                 }
             fit = BestFitTransform(from, to, nullptr, false);
-            fit.translation = Vector3();
+            if (mode == TransferMode::Anchored)
+                fit.translation = Vector3();
         }
         TransferFit stats;
-        stats.samples = count;
-        for (size_t i = 0; i < count; i++) {
+        // The centroid fit includes the anchor sample and its translation residual.
+        stats.samples = mode == TransferMode::Centroid && !stationary ? count + 1 : count;
+        for (size_t i = 0; i < stats.samples; i++) {
             double error = (fit.Apply(from[i]) - to[i]).length();
             if (!std::isfinite(error))
                 return false;
@@ -1127,11 +1136,13 @@ bool FitTransfer(const std::vector<Vector3>& body, const std::vector<Triangle>& 
             stats.rms += error * error;
             stats.maximum = std::max(stats.maximum, error);
         }
-        if (count) {
-            stats.rms = std::sqrt(stats.rms / count);
-            stats.motionRms = std::sqrt(stats.motionRms / count);
+        if (stats.samples) {
+            stats.rms = std::sqrt(stats.rms / stats.samples);
+            stats.motionRms = std::sqrt(stats.motionRms / stats.samples);
         }
-        motions.push_back({body[a], delta[a], fit, stats});
+        const auto movement = delta[a] + fit.translation;
+        fit.translation = Vector3();
+        motions.push_back({body[a], movement, fit, stats});
     }
     return true;
 }

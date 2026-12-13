@@ -417,6 +417,7 @@ add_library(bsos_core STATIC
 	src/components/MaskTransfer.cpp
 	src/components/Mesh.cpp
 	src/components/MeshAnalysis.cpp
+    src/components/OriginTransform.h
     src/components/TransferPreset.h
 	src/components/MeshDeform.cpp
 	src/components/MeshRefine.cpp
@@ -462,6 +463,7 @@ add_library(bsos_render STATIC
 	src/render/GLMaterial.cpp
 	src/render/GLOffscreenBuffer.cpp
 	src/render/GLShader.cpp
+    src/render/CursorDepth.h
 	src/render/GLSurface.cpp
 	src/render/MeshBuffers.cpp
 	src/render/ResourceLoader.cpp

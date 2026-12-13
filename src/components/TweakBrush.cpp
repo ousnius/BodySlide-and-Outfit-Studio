@@ -1152,22 +1152,24 @@ TB_XForm::TB_XForm() {
 
 TB_XForm::~TB_XForm() {}
 
-bool TB_XForm::ConfigureIndividualOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins, int selected, float centerX) {
+bool TB_XForm::ConfigureIndividualOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins, int selected) {
     // A lone pivot is also the gizmo center. Reflect it about model X=0 instead.
     // Multiple active pivots retain their shared mirror plane.
     useInfluenceOrigins = true;
     influenceOrigins.clear();
     int active = -1;
+    float sumX = 0;
     for (size_t i = 0; i < origins.size(); i++) {
         if (!(origins[i].radius > EPSILON))
             continue;
         if (selected == static_cast<int>(i))
             active = static_cast<int>(influenceOrigins.size());
+        sumX += origins[i].position.x;
         influenceOrigins.push_back(origins[i]);
     }
     if (influenceOrigins.empty())
         return false;
-    mirrorPlaneX = influenceOrigins.size() == 1 ? 0.0f : centerX;
+    mirrorPlaneX = influenceOrigins.size() == 1 ? 0.0f : sumX / static_cast<float>(influenceOrigins.size());
     // Only an explicitly selected off-plane origin overrides the initial gizmo pick.
     mirrorFromPick = active < 0 || std::fabs(influenceOrigins[active].position.x - mirrorPlaneX) <= EPSILON;
     mirrorFromRight = active >= 0 && influenceOrigins[active].position.x > mirrorPlaneX;
@@ -1241,7 +1243,10 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
         // Cursor hits and the shared pivot describe the same model-space arc for every mesh.
         const Vector3 a = pick.origin - pick.center;
         const Vector3 b = pickInfo.origin - pick.center;
-		Vector3 dir = a.cross(b);
+        // No angle is defined at the pivot. Keep the last valid stroke result.
+        if (a.length() <= EPSILON || b.length() <= EPSILON)
+            return;
+        Vector3 dir = a.cross(b);
 		float sign = dir.dot(pick.normal);
         float angle = a.angle(b);
 		if (sign < 0)
@@ -1261,11 +1266,11 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 
 		Vector3 dist(1.0f, 1.0f, 1.0f);
 		if (fabs(dv.x) > EPSILON)
-			dist.x = fabs(1.0f + dv.x / 10.0f);
+            dist.x = std::max(EPSILON, std::fabs(1.0f + dv.x / 10.0f));
 		else if (fabs(dv.y) > EPSILON)
-			dist.y = fabs(1.0f + dv.y / 10.0f);
+            dist.y = std::max(EPSILON, std::fabs(1.0f + dv.y / 10.0f));
 		else if (fabs(dv.z) > EPSILON)
-			dist.z = fabs(1.0f + dv.z / 10.0f);
+            dist.z = std::max(EPSILON, std::fabs(1.0f + dv.z / 10.0f));
 
 		xform.PushScale(dist.x, dist.y, dist.z);
 		xform.PushTranslate(center * -1.0f);

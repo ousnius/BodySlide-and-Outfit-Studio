@@ -5,6 +5,7 @@ See the included LICENSE file
 
 #include "ProjectOperations.h"
 #include "components/ClippingFixer.h"
+#include "components/StarfieldSpace.h"
 #include "components/MaskOps.h"
 #include "components/WeightNorm.h"
 
@@ -326,6 +327,56 @@ void ProjectOperations::GetNormalizeBones(std::vector<std::string>* normBones, s
 				notNormBones->push_back(boneName);
 		}
 	}
+}
+
+bool ProjectOperations::GetTransferGeometry(NiShape* shape, std::vector<Vector3>& points, MatTransform& toGlobal) {
+    points.clear();
+    auto* nif = project.GetWorkNif();
+    if (!shape || !nif->GetVertsForShape(shape, points) || points.empty() || points.size() != shape->GetNumVertices()) {
+        points.clear();
+        return false;
+    }
+    toGlobal = ShapeToGlobalForConform(project.GetWorkAnim()->GetTransformShapeToGlobal(shape),
+                                       shape->IsSkinned(), nif->GetHeader().GetVersion().IsSF());
+    for (auto& point : points)
+        point = toGlobal.ApplyTransform(point);
+    return true;
+}
+
+bool ProjectOperations::CalculateSliderTransfer(const SliderTransferBatch& batch, const SliderTransferTarget& target,
+    bool replace, SliderTransferBatch::Match& match, std::unordered_map<uint16_t, Vector3>* changes) {
+    if (!target.shape || (!replace && project.SliderDataIsExternal(batch.name, target.shape)))
+        return false;
+    std::vector<Vector3> previous;
+    if (!GetSliderDeltas(target.shape, batch.name, previous).ok)
+        return false;
+    return MeshAnalysis::TransferChanges(target.points, target.groups, batch.motions, target.toLocal, previous,
+                                         replace, match.rms, match.clearedGroups, changes);
+}
+
+TransferStatus ProjectOperations::PlanSliderTransfer(NiShape* source, const std::vector<Vector3>& body,
+    const std::vector<Triangle>& surface, const MatTransform& toGlobal, const std::vector<int>& anchors,
+    MeshAnalysis::TransferMode mode, const std::vector<SliderTransferTarget>& targets, bool replace, SliderTransferBatch& batch) {
+    batch.targets.clear();
+    batch.motions.clear();
+    batch.needsReview = false;
+    std::vector<Vector3> delta;
+    if (!GetSliderDeltas(source, batch.name, delta).ok || delta.size() != body.size())
+        return TransferStatus::ReadError;
+    for (auto& d : delta)
+        d = toGlobal.ApplyTransformToDiff(d);
+    if (std::all_of(delta.begin(), delta.end(), [](const Vector3& d) { return d.IsZero(true); }))
+        return TransferStatus::Stationary;
+    if (!MeshAnalysis::FitTransfer(body, surface, delta, anchors, mode, !project.IsBaseShape(source), batch.motions))
+        return TransferStatus::FitError;
+    batch.needsReview = std::any_of(batch.motions.begin(), batch.motions.end(),
+        [](const MeshAnalysis::RigidMotion& m) { return m.fit.NeedsReview(); });
+    for (size_t j = 0; j < targets.size(); ++j) {
+        SliderTransferBatch::Match match{j, 0, {}};
+        if (CalculateSliderTransfer(batch, targets[j], replace, match))
+            batch.targets.push_back(std::move(match));
+    }
+    return TransferStatus::Ready;
 }
 
 OpResult ProjectOperations::ChangeSliderDeltas(NiShape* shape, const std::string& sliderName, const std::unordered_map<uint16_t, Vector3>& changes, UndoStateProject& usp) {

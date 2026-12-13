@@ -334,7 +334,7 @@
 							<object class="separator" />
 							<object class="tool" name="btnXMirror">
 								<label>X Mirror</label>
-								<tooltip>Mirror brush and vertex edits across the X axis.</tooltip>
+                                <tooltip>Mirror brush and vertex edits across the X axis.</tooltip>
 								<bitmap default_size="24,24">$(AppDir)\res\images\XMirror.svg</bitmap>
 								<bitmap2 default_size="24,24">$(AppDir)\res\images\XMirror_d.svg</bitmap2>
 								<toggle>1</toggle>
@@ -2492,7 +2492,7 @@
             <object class="separator" />
 			<object class="wxMenuItem" name="btnXMirror">
 				<label>X Mirror\tX</label>
-				<help>Mirror brush and vertex edits across the X axis.</help>
+                <help>Mirror brush and vertex edits across the X axis.</help>
 				<checkable>1</checkable>
 				<checked>0</checked>
 				<enabled>0</enabled>

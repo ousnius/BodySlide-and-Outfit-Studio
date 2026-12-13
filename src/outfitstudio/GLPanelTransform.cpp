@@ -61,6 +61,13 @@ void wxGLPanel::UpdateOriginFrames() {
     }
     if (normalOrientation) {
         size_t active = selectedPivotAnchorIndex >= 0 ? selectedPivotAnchorIndex : 0;
+        if (individualOrigins && (active >= anchors.size() || anchors[active].radius <= EPSILON)) {
+            active = 0;
+            while (active < anchors.size() && anchors[active].radius <= EPSILON)
+                ++active;
+            if (active == anchors.size())
+                return;
+        }
         gizmoFrame = individualOrigins || sum.length() <= EPSILON
             ? anchorFrames.at(active < anchors.size() ? active : 0) : FrameFromNormal(sum);
     }
@@ -194,7 +201,7 @@ bool wxGLPanel::StartTransform(const wxPoint& screenPos) {
         translateBrush.SetMirrorPlaneX(attachedPivotAnchors.empty() ? 0.0f : xformCenter.x);
         if (!individualOrigins || attachedPivotAnchors.empty())
             translateBrush.ClearInfluenceOrigins();
-        else if (!translateBrush.ConfigureIndividualOrigins(influenceOrigins, selectedOrigin, xformCenter.x)) {
+        else if (!translateBrush.ConfigureIndividualOrigins(influenceOrigins, selectedOrigin)) {
             // The viewport holds mouse capture here. Avoid opening a modal dialog during a drag.
             os->statusBar->SetStatusText(_("Use Origin Radius to give at least one pivot anchor a positive radius before transforming."), 0);
             return false;
@@ -532,7 +539,7 @@ bool wxGLPanel::StartPivotPosition(const wxPoint& screenPos) {
 
 	std::string mname = hitMesh->shapeName;
 	if (mname.find("PivotMesh") != std::string::npos) {
-		translateBrush.ConfigureManualPivot();
+        translateBrush.ConfigureManualPivot();
 		switch (mname[0]) {
 			case 'X':
 				tpi.view = Vector3(1.0f, 0.0f, 0.0f);
@@ -739,8 +746,12 @@ bool wxGLPanel::ResolvePivotAnchorCenter(const std::vector<PivotAnchor>& anchors
     std::vector<MeshVertexAnchorRef> resolvedAnchors;
     resolvedAnchors.reserve(anchors.size());
 
+    // Keep all markers available for editing when no radius has been set yet.
+    const bool activeOnly = individualOrigins && std::any_of(anchors.begin(), anchors.end(),
+        [](const PivotAnchor& anchor) { return anchor.radius > EPSILON; });
     for (const auto& anchor : anchors)
-        resolvedAnchors.push_back({gls.GetMesh(anchor.shapeName), anchor.vertexIndex});
+        if (!activeOnly || anchor.radius > EPSILON)
+            resolvedAnchors.push_back({gls.GetMesh(anchor.shapeName), anchor.vertexIndex});
 
     return CalculateMeshVertexAnchorCentroid(resolvedAnchors, center);
 }
@@ -953,14 +964,23 @@ bool wxGLPanel::StartPivotAnchorInteraction(const wxPoint& screenPos) {
         bitangent /= bitangentLength;
 
         float ringDistance = std::numeric_limits<float>::max();
-        for (int sample = 0; sample < 48; ++sample) {
+        Vector2 previous;
+        bool projected = false;
+        for (int sample = 0; sample <= 48; ++sample) {
             const float angle = 6.2831853071795864769f * static_cast<float>(sample) / 48.0f;
             const Vector3 ringPoint = position + tangent * (std::cos(angle) * anchor.radius) + bitangent * (std::sin(angle) * anchor.radius);
             float ringX = 0.0f;
             float ringY = 0.0f;
-            if (!gls.ProjectPointToViewport(ringPoint, ringX, ringY))
+            if (!gls.ProjectPointToViewport(ringPoint, ringX, ringY)) {
+                projected = false;
                 continue;
-            ringDistance = std::min(ringDistance, std::hypot(static_cast<float>(screenPos.x) - ringX, static_cast<float>(screenPos.y) - ringY));
+            }
+            const Vector2 current(ringX, ringY);
+            if (projected)
+                ringDistance = std::min(ringDistance, OriginSegmentDistance(
+                    Vector2(float(screenPos.x), float(screenPos.y)), previous, current));
+            previous = current;
+            projected = true;
         }
 
         if ((bestIndex < 0 || hitRadius) && ringDistance <= FromDIP(7) && ringDistance < bestDistance) {
