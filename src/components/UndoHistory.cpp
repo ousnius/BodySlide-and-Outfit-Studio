@@ -14,8 +14,15 @@ void UndoStateShape::SetTransferBaseline(std::vector<nifly::Vector3> before) {
     transferBefore = {};
     sparseTransferBefore.clear();
     // New morphs need no snapshot. For sparse replacements, retain only the
-    // touched values in vertex order, independent of restDiffs iteration order.
-    if (restDiffs.size() * sizeof(TargetDataDiff) < before.size() * sizeof(nifly::Vector3)) {
+    // nonzero prior values among touched vertices, in vertex order.
+    size_t sparseCount = 0;
+    for (const auto& entry : restDiffs) {
+        const int vertex = entry.first;
+        if (vertex >= 0 && static_cast<size_t>(vertex) < before.size() && !before[vertex].IsZero())
+            ++sparseCount;
+    }
+    if (sparseCount * sizeof(TargetDataDiff) < before.size() * sizeof(nifly::Vector3)) {
+        sparseTransferBefore.reserve(sparseCount);
         for (const auto& entry : restDiffs) {
             const int vertex = entry.first;
             if (vertex >= 0 && static_cast<size_t>(vertex) < before.size() && !before[vertex].IsZero())

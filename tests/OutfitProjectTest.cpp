@@ -3128,12 +3128,12 @@ TEST_CASE("Mirrored gizmo transforms use model space across differently transfor
         for (Mesh* mesh : meshes) {
             const Vector3 right = mesh->TransformPosMeshToModel(mesh->verts[0]);
             const Vector3 left = mesh->TransformPosMeshToModel(mesh->verts[1]);
-            CHECK(right.x == Catch::Approx(expectedRight.x).margin(1e-4f));
-            CHECK(right.y == Catch::Approx(expectedRight.y).margin(1e-4f));
-            CHECK(right.z == Catch::Approx(expectedRight.z).margin(1e-4f));
-            CHECK(left.x == Catch::Approx(expectedLeft.x).margin(1e-4f));
-            CHECK(left.y == Catch::Approx(expectedLeft.y).margin(1e-4f));
-            CHECK(left.z == Catch::Approx(expectedLeft.z).margin(1e-4f));
+            CHECK(right.x == Catch::Approx(expectedRight.x).margin(1e-5f));
+            CHECK(right.y == Catch::Approx(expectedRight.y).margin(1e-5f));
+            CHECK(right.z == Catch::Approx(expectedRight.z).margin(1e-5f));
+            CHECK(left.x == Catch::Approx(expectedLeft.x).margin(1e-5f));
+            CHECK(left.y == Catch::Approx(expectedLeft.y).margin(1e-5f));
+            CHECK(left.z == Catch::Approx(expectedLeft.z).margin(1e-5f));
         }
 
         for (size_t i = 0; i < meshes.size(); ++i)
@@ -3147,4 +3147,18 @@ TEST_CASE("Mirrored gizmo transforms use model space across differently transfor
     const float c = std::sqrt(0.5f);
     checkTransform(1, {c,c,0}, {std::sqrt(2.0f),std::sqrt(2.0f),0},
                    {-std::sqrt(2.0f),std::sqrt(2.0f),0});
+}
+
+TEST_CASE("Transfer baselines choose sparse storage by retained prior values", "[TransferHistory]") {
+    UndoStateShape state;
+    std::vector<Vector3> before(100);
+    before[42] = {0,2,0};
+    for (int i = 0; i < 90; ++i)
+        state.restDiffs[i] = {0,1,0};
+
+    state.SetTransferBaseline(before);
+    CHECK(state.transferBefore.empty());
+    REQUIRE(state.sparseTransferBefore.size() == 1);
+    CHECK(state.TransferValueBefore(42) == before[42]);
+    CHECK(state.TransferValueBefore(41).IsZero());
 }
