@@ -4,6 +4,7 @@ See the included LICENSE file
 */
 
 #include "GLSurface.h"
+#include "CursorDepth.h"
 #include "GLOffscreenBuffer.h"
 #include "MeshBuffers.h"
 #include "utils/ConfigurationManager.h"
@@ -682,7 +683,7 @@ bool GLSurface::UpdateCursor(int ScreenX, int ScreenY, bool allMeshes, CursorHit
 	if (activeMeshes.empty())
 		return collided;
 
-    std::unordered_map<Mesh*, float> allHitDistances;
+	CursorDepth depth;
 	for (auto& m : activeMeshes) {
 		if (!allMeshes && m != selectedMesh)
 			continue;
@@ -704,39 +705,29 @@ bool GLSurface::UpdateCursor(int ScreenX, int ScreenY, bool allMeshes, CursorHit
 				collided = true;
 				Vector3 origin = nearestHit->HitCoord;
 
-				Triangle t = m->tris[nearestHit->HitFacet];
+				const Vector3 morigin = m->TransformPosMeshToModel(origin);
+				if (depth.Accept(m->TransformPosMeshToModel(o), morigin)) {
+					Triangle t = m->tris[nearestHit->HitFacet];
 
-				Vector3 hilitepoint = m->verts[t.p1];
-				float closestdist = fabs(m->verts[t.p1].DistanceTo(origin));
-				float nextdist = fabs(m->verts[t.p2].DistanceTo(origin));
-				int pointid = t.p1;
+					Vector3 hilitepoint = m->verts[t.p1];
+					float closestdist = fabs(m->verts[t.p1].DistanceTo(origin));
+					float nextdist = fabs(m->verts[t.p2].DistanceTo(origin));
+					int pointid = t.p1;
 
-				if (nextdist < closestdist) {
-					closestdist = nextdist;
-					hilitepoint = m->verts[t.p2];
-					pointid = t.p2;
-				}
-				nextdist = fabs(m->verts[t.p3].DistanceTo(origin));
-				if (nextdist < closestdist) {
-					hilitepoint = m->verts[t.p3];
-					pointid = t.p3;
-				}
+					if (nextdist < closestdist) {
+						closestdist = nextdist;
+						hilitepoint = m->verts[t.p2];
+						pointid = t.p2;
+					}
+					nextdist = fabs(m->verts[t.p3].DistanceTo(origin));
+					if (nextdist < closestdist) {
+						hilitepoint = m->verts[t.p3];
+						pointid = t.p3;
+					}
 
-                Vector3 modelPickOrigin = m->TransformPosMeshToModel(o);
-                Vector3 modelHilitePoint = m->TransformPosMeshToModel(hilitepoint);
-                float viewDistance = modelHilitePoint.DistanceTo(modelPickOrigin);
-
-                bool closest = true;
-				for (auto& p : allHitDistances) {
-                    if (viewDistance > p.second)
-						closest = false;
-				}
-
-				if (closest) {
+					const Vector3 modelHilitePoint = m->TransformPosMeshToModel(hilitepoint);
 					const int dec = 5;
 					Edge closestEdge = t.ClosestEdge(m->verts.get(), origin);
-
-					Vector3 morigin = m->TransformPosMeshToModel(origin);
 
 					Vector3 norm = m->tris[nearestHit->HitFacet].trinormal(m->verts.get());
 					norm = m->TransformDirMeshToModel(norm);
@@ -774,8 +765,6 @@ bool GLSurface::UpdateCursor(int ScreenX, int ScreenY, bool allMeshes, CursorHit
 						hitResult->hoverTri = nearestHit->HitFacet;
 					}
 				}
-
-                allHitDistances[m] = viewDistance;
 			}
 		}
 	}

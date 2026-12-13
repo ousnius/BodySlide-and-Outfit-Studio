@@ -58,6 +58,7 @@ See the included LICENSE file
 #pragma once
 
 #include "Mesh.h"
+#include "OriginTransform.h"
 #include "UndoState.h"
 
 #include <cstdint>
@@ -76,12 +77,6 @@ public:
 	nifly::Vector3 normal; // Surface normal at the point of impact.
 	nifly::Vector3 view;   // View vector.
 	nifly::Vector3 center; // Center point for a transform.
-};
-
-struct GizmoFrame {
-    nifly::Vector3 x{1,0,0}, y{0,1,0}, z{0,0,1};
-    nifly::Vector3 ToLocal(const nifly::Vector3& v) const { return {v.dot(x), v.dot(y), v.dot(z)}; }
-    nifly::Vector3 ToModel(const nifly::Vector3& v) const { return x*v.x + y*v.y + z*v.z; }
 };
 
 // A model-space region in which a transform gizmo affects selected mesh vertices.

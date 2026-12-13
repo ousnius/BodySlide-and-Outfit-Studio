@@ -1324,17 +1324,8 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
             }
             Vector3 end = start;
             if (nearest) {
-                Vector3 offset = model - nearest->center;
-                if (aligned)
-                    offset = nearest->frame.ToLocal(offset);
-                if (nearest->mirrored)
-                    offset.x = -offset.x;
-                Vector3 transformed = xform * offset;
-                if (nearest->mirrored)
-                    transformed.x = -transformed.x;
-                if (aligned)
-                    transformed = nearest->frame.ToModel(transformed);
-                const Vector3 target = nearest->center + transformed;
+                const Vector3 target = TransformOriginPoint(model, nearest->center, nearest->frame, xform,
+                                                            aligned, nearest->mirrored, bMirror, mirrorPlaneX, mirrorFromRight);
                 const float weight = m->mask ? 1.0f - m->mask[p] : 1.0f;
                 end += m->TransformDiffModelToMesh(target - model) * weight;
             }

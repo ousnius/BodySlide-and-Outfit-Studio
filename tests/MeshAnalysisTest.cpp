@@ -651,3 +651,55 @@ TEST_CASE("Slider Transfer replaces presets without losing previous data on fail
     CHECK(fs::remove(path));
     CHECK(fs::remove(dir));
 }
+
+#include "components/OriginTransform.h"
+#include "render/CursorDepth.h"
+
+TEST_CASE("Individual origins preserve the mirror seam", "[Origins]") {
+    nifly::Matrix4 transform;
+    SECTION("Move") { transform.Translate(3, 4, 0); }
+    SECTION("Rotate") { transform.Rotate(1.5707963f, 0, 0, 1); }
+    SECTION("Scale") { transform.Scale(2, 3, 1); }
+    const Vector3 point{0, 2, 1};
+    const Vector3 center{1, 0, 0};
+    const auto direct = center + transform * (point - center);
+    REQUIRE(std::fabs(direct.x) > nifly::EPSILON);
+    for (bool mirrored : {false, true}) {
+        const Vector3 pivot{mirrored ? -1.0f : 1.0f, 0, 0};
+        const auto result = TransformOriginPoint(point, pivot, {}, transform, false, mirrored, true, 0, true);
+        CHECK(result.x == 0);
+        CHECK(result.y == Catch::Approx(direct.y));
+        CHECK(result.z == Catch::Approx(direct.z));
+    }
+    CHECK(TransformOriginPoint(point, center, {}, transform, false, false, false, 0, true).x == direct.x);
+}
+
+TEST_CASE("An origin on an offset mirror plane transforms both sides", "[Origins]") {
+    nifly::Matrix4 move;
+    move.Translate(1, 2, 0);
+    for (bool right : {true, false}) {
+        auto apply = [&](float x) {
+            return TransformOriginPoint({x,0,0}, {5,0,0}, {}, move, true, false, true, 5, right);
+        };
+        CHECK(apply(5).x == 5);
+        CHECK(apply(7).x == (right ? 8 : 6));
+        CHECK(apply(3).x == (right ? 2 : 4));
+        CHECK(apply(3).y == 2);
+    }
+}
+
+TEST_CASE("Cursor depth favors the front mesh even when its vertices are farther away", "[Cursor]") {
+    const Vector3 eye{0,0,5};
+    const Vector3 front[] = {{-10,-10,1}, {10,-10,1}, {0,10,1}};
+    const Vector3 back[] = {{-1,-1,0}, {1,-1,0}, {0,1,0}};
+    Triangle face{0,1,2};
+    Vector3 nearHit, farHit;
+    REQUIRE(face.IntersectRay(front, eye, {0,0,-1}, nullptr, &nearHit));
+    REQUIRE(face.IntersectRay(back, eye, {0,0,-1}, nullptr, &farHit));
+    REQUIRE(front[2].DistanceTo(eye) > back[2].DistanceTo(eye));
+    CursorDepth frontFirst, backFirst;
+    CHECK(frontFirst.Accept(eye, nearHit));
+    CHECK_FALSE(frontFirst.Accept(eye, farHit));
+    CHECK(backFirst.Accept(eye, farHit));
+    CHECK(backFirst.Accept(eye, nearHit));
+}
