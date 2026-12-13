@@ -321,6 +321,7 @@ public:
         MeshAnalysis::TransferMode mode, const std::vector<SliderTransferTarget>& targets, bool replace, SliderTransferBatch& batch);
     OpResult ValidateTransferWrites(const std::vector<SliderTransferBatch>& plan, const std::vector<SliderTransferTarget>& targets);
     bool RemoveStaleTransferShapes(UndoStateProject& state, bool undo);
+    bool RestoreTransfer(nifly::NiShape* receiver, const UndoStateShape& state, const std::string& slider);
     bool TransferStateMatches(const UndoStateShape& state, const std::string& slider, bool applied);
     bool CalculateSliderTransfer(const SliderTransferBatch& batch, const SliderTransferTarget& target, bool replace,
         SliderTransferBatch::Match& match, std::unordered_map<uint16_t, nifly::Vector3>* changes = nullptr,

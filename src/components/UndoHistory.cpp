@@ -11,28 +11,42 @@ See the included LICENSE file
 
 void UndoStateShape::SetTransferBaseline(std::vector<nifly::Vector3> before) {
     transferVertexCount = before.size();
-    transferBefore = {};
+    transferBefore.clear();
     sparseTransferBefore.clear();
-    // New morphs need no snapshot. For sparse replacements, retain only the
-    // nonzero prior values among touched vertices, in vertex order.
-    size_t sparseCount = 0;
-    for (const auto& entry : restDiffs) {
-        const int vertex = entry.first;
-        if (vertex >= 0 && static_cast<size_t>(vertex) < before.size() && !before[vertex].IsZero())
-            ++sparseCount;
-    }
-    if (sparseCount * sizeof(TargetDataDiff) < before.size() * sizeof(nifly::Vector3)) {
-        sparseTransferBefore.reserve(sparseCount);
-        for (const auto& entry : restDiffs) {
-            const int vertex = entry.first;
-            if (vertex >= 0 && static_cast<size_t>(vertex) < before.size() && !before[vertex].IsZero())
-                sparseTransferBefore.push_back({static_cast<uint16_t>(vertex), before[vertex]});
+    // Beyond 25% occupancy, keep the input buffer and avoid sorting and
+    // repeated binary searches. Empty morphs need no baseline allocation.
+    const size_t limit = before.size() / 4;
+    const bool allTouched = restDiffs.size() == before.size();
+    size_t count = 0;
+    auto visit = [&](auto retain) {
+        if (allTouched) {
+            for (size_t i = 0; i < before.size(); ++i)
+                if (!before[i].IsZero() && !retain(i))
+                    return;
         }
+        else {
+            for (const auto& entry : restDiffs) {
+                const size_t i = static_cast<size_t>(entry.first);
+                if (i < before.size() && !before[i].IsZero() && !retain(i))
+                    return;
+            }
+        }
+    };
+    visit([&](size_t) { return ++count <= limit; });
+    if (!count)
+        return;
+    if (count > limit) {
+        transferBefore = std::move(before);
+        return;
+    }
+    sparseTransferBefore.reserve(count);
+    visit([&](size_t i) {
+        sparseTransferBefore.push_back({static_cast<uint16_t>(i), before[i]});
+        return true;
+    });
+    if (!allTouched)
         std::sort(sparseTransferBefore.begin(), sparseTransferBefore.end(),
                   [](const auto& a, const auto& b) { return a.index < b.index; });
-    }
-    else if (std::any_of(before.begin(), before.end(), [](const auto& v) { return !v.IsZero(); }))
-        transferBefore = std::move(before);
 }
 
 nifly::Vector3 UndoStateShape::TransferValueBefore(int vertex) const {

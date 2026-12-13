@@ -430,16 +430,50 @@ bool ProjectOperations::RemoveStaleTransferShapes(UndoStateProject& state, bool 
     return true;
 }
 
+bool ProjectOperations::RestoreTransfer(NiShape* receiver, const UndoStateShape& state, const std::string& slider) {
+    auto* shape = project.GetWorkNif()->FindBlockByName<NiShape>(state.shapeName);
+    std::vector<Vector3> current;
+    if (!shape || shape != receiver || project.IsBaseShape(shape) || !project.ValidSlider(slider)
+        || project.SliderDataIsExternal(slider, shape) || shape->GetNumVertices() != state.transferVertexCount
+        || !GetSliderDeltas(shape, slider, current).ok)
+        return false;
+
+    // SetSliderDeltas skips sub-epsilon corrections that can still fail verification.
+    TargetDataDiffs updates;
+    for (const auto& entry : state.restDiffs) {
+        const int vertex = entry.first;
+        if (vertex < 0 || static_cast<size_t>(vertex) >= current.size())
+            return false;
+        const auto correction = state.TransferValueBefore(vertex) - current[vertex];
+        if (!std::isfinite(correction.length2()))
+            return false;
+        if (!correction.IsZero())
+            updates[static_cast<uint16_t>(vertex)] = Mesh::TransformDiffNifToMesh(correction);
+    }
+    if (!updates.empty())
+        project.UpdateMorphResult(shape, slider, updates);
+    return TransferStateMatches(state, slider, false);
+}
+
 bool ProjectOperations::TransferStateMatches(const UndoStateShape& state, const std::string& slider, bool applied) {
     auto* shape = project.GetWorkNif()->FindBlockByName<NiShape>(state.shapeName);
     std::vector<Vector3> current;
     if (!shape || project.IsBaseShape(shape) || !project.ValidSlider(slider) || project.SliderDataIsExternal(slider, shape)
         || !GetSliderDeltas(shape, slider, current).ok || current.size() != state.transferVertexCount)
         return false;
+    // For broad edits, expand once during verification instead of binary
+    // searching the sparse history for every touched vertex.
+    std::vector<Vector3> expanded;
+    if (!state.sparseTransferBefore.empty() && state.restDiffs.size() > current.size() / 4) {
+        expanded.resize(current.size());
+        for (const auto& entry : state.sparseTransferBefore)
+            expanded[entry.index] = entry.diff;
+    }
     for (const auto& [vertex, change] : state.restDiffs) {
         if (vertex < 0 || size_t(vertex) >= current.size())
             return false;
-        const Vector3 expected = state.TransferValueBefore(vertex) + (applied ? change : Vector3());
+        const Vector3 before = expanded.empty() ? state.TransferValueBefore(vertex) : expanded[vertex];
+        const Vector3 expected = before + (applied ? change : Vector3());
         // SumDiff removes near-zero entries. Other values only incur float roundoff.
         if (expected.IsZero(true) && current[vertex].IsZero(true))
             continue;

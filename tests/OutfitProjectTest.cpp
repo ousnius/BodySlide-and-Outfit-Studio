@@ -3261,13 +3261,11 @@ TEST_CASE("Failed transfer verification can restore touched slider values from i
     REQUIRE(f.ops.SetSliderDeltas(f.skirt, "Grow", corrupt, false).ok);
     CHECK_FALSE(f.ops.TransferStateMatches(state, "Grow", true));
 
-    TargetDataDiffs restore;
-    for (const auto& diff : state.restDiffs) {
-        const int vertex = diff.first;
-        if (vertex >= 0 && static_cast<size_t>(vertex) < state.transferVertexCount)
-            restore[static_cast<uint16_t>(vertex)] = state.TransferValueBefore(vertex);
-    }
-    REQUIRE(f.ops.SetSliderDeltas(f.skirt, "Grow", restore, false).ok);
+    CHECK_FALSE(f.ops.RestoreTransfer(f.body, state, "Grow"));
+    ++state.transferVertexCount;
+    CHECK_FALSE(f.ops.RestoreTransfer(f.skirt, state, "Grow"));
+    --state.transferVertexCount;
+    REQUIRE(f.ops.RestoreTransfer(f.skirt, state, "Grow"));
     CHECK(f.ops.TransferStateMatches(state, "Grow", false));
 
     std::vector<Vector3> after;
@@ -3276,6 +3274,51 @@ TEST_CASE("Failed transfer verification can restore touched slider values from i
     CHECK(after[0].IsNearlyEqualTo(before[0]));
     CHECK(after[1].IsNearlyEqualTo(before[1]));
     CHECK(after[3].IsNearlyEqualTo(before[3]));
+}
+
+TEST_CASE("Transfer rollback corrects sub-epsilon errors and verifies the readback", "[TransferHistory]") {
+    ProjectFixture f;
+    TargetDataDiffs initial;
+    initial[0] = {1,0,0};
+    f.project.SetSliderFromDiff("Grow", f.skirt, initial);
+    std::vector<Vector3> before;
+    REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", before).ok);
+
+    UndoStateShape state;
+    state.shapeName = f.skirt->name.get();
+    for (size_t i = 0; i < before.size(); ++i)
+        state.restDiffs[static_cast<int>(i)] = {0,1,0};
+    state.SetTransferBaseline(before);
+    REQUIRE(state.sparseTransferBefore.size() == 1);
+    initial[0].x += 0.00005f;
+    f.project.SetSliderFromDiff("Grow", f.skirt, initial);
+    REQUIRE_FALSE(f.ops.TransferStateMatches(state, "Grow", false));
+    REQUIRE(f.ops.RestoreTransfer(f.skirt, state, "Grow"));
+    CHECK(f.ops.TransferStateMatches(state, "Grow", false));
+
+    // A large correction loses the unit offset in float arithmetic.
+    // The attempted write must not count as a verified restoration.
+    initial[0].x = 1.0e8f;
+    f.project.SetSliderFromDiff("Grow", f.skirt, initial);
+    REQUIRE_FALSE(f.ops.RestoreTransfer(f.skirt, state, "Grow"));
+    CHECK_FALSE(f.ops.TransferStateMatches(state, "Grow", false));
+}
+
+TEST_CASE("Transfer snapshots switch to dense storage above one quarter occupancy", "[TransferHistory]") {
+    UndoStateShape state;
+    std::vector<Vector3> before(100);
+    for (int i = 99; i >= 0; --i)
+        state.restDiffs[i] = {0,1,0};
+    for (int i = 0; i < 100; i += 4)
+        before[i] = {1,0,0};
+    state.SetTransferBaseline(before);
+    REQUIRE(state.sparseTransferBefore.size() == 25);
+    for (int i = 0; i < 100; ++i)
+        CHECK(state.TransferValueBefore(i) == before[i]);
+    before[99] = {0,0,1};
+    state.SetTransferBaseline(before);
+    CHECK(state.sparseTransferBefore.empty());
+    CHECK(state.transferBefore == before);
 }
 
 TEST_CASE("Transfer history scales across 10 receivers and 41 sliders", "[TransferStress]") {
