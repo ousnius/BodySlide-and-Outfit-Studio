@@ -1421,8 +1421,25 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
                 auto& state = undo->usss.back();
                 state.SetTransferBaseline(std::move(before));
                 if (!ops.TransferStateMatches(state, batch.name, true)) {
-                    undo->usss.pop_back();
-                    failure = _("Could not verify the target slider data.");
+                    // The change has already been written. Restore the touched vertices
+                    // before discarding its undo state, otherwise this receiver would
+                    // be left modified without a usable undo record.
+                    TargetDataDiffs restore;
+                    for (const auto& diff : state.restDiffs) {
+                        const int vertex = diff.first;
+                        if (vertex >= 0 && static_cast<size_t>(vertex) < state.transferVertexCount)
+                            restore[static_cast<uint16_t>(vertex)] = state.TransferValueBefore(vertex);
+                    }
+
+                    OpResult rollback = ops.SetSliderDeltas(t.shape, batch.name, restore, false);
+                    refresh |= rollback.refresh;
+                    if (rollback.ok) {
+                        undo->usss.pop_back();
+                        failure = _("Could not verify the target slider data. The current receiver was restored.");
+                    }
+                    else {
+                        failure = _("Could not verify the target slider data, and automatic restoration failed. Do not save until the receiver has been inspected.");
+                    }
                     break;
                 }
             }
