@@ -725,7 +725,7 @@ bool GLSurface::UpdateCursor(int ScreenX, int ScreenY, bool allMeshes, CursorHit
                         pointid = t.p3;
                     }
 
-                    const Vector3 mhilitepoint = m->TransformPosMeshToModel(hilitepoint);
+                    const Vector3 modelHilitePoint = m->TransformPosMeshToModel(hilitepoint);
 					const int dec = 5;
 					Edge closestEdge = t.ClosestEdge(m->verts.get(), origin);
 
@@ -742,7 +742,7 @@ bool GLSurface::UpdateCursor(int ScreenX, int ScreenY, bool allMeshes, CursorHit
 					Mesh* mirrorCircle = AddVisCircle(modelMirrorOrigin, modelMirrorNorm, cursorSize, "mirrorcircle");
 					mirrorCircle->prop.alpha = 0.25f;
 
-					AddVisPoint(mhilitepoint, "pointhilite");
+                    AddVisPoint(modelHilitePoint, "pointhilite");
 					AddVisPoint(morigin, "cursorcenter")->color = Vector3(1.0f, 0.0f, 0.0f);
 
 					Vector3 mep1 = m->TransformPosMeshToModel(m->verts[closestEdge.p1]);
@@ -752,7 +752,7 @@ bool GLSurface::UpdateCursor(int ScreenX, int ScreenY, bool allMeshes, CursorHit
 					if (hitResult) {
 						hitResult->hoverPoint = pointid;
 						hitResult->hoverMeshCoord = hilitepoint;
-						hitResult->hoverRealCoord = mhilitepoint;
+                        hitResult->hoverRealCoord = modelHilitePoint;
 						hitResult->hoverMask = std::floor(m->mask[pointid] * std::pow(10, dec) + 0.5f) / std::pow(10, dec);
 						hitResult->hoverWeight = std::floor(m->weight[pointid] * std::pow(10, dec) + 0.5f) / std::pow(10, dec);
 						hitResult->hoverColor.x = std::floor(m->vcolors[pointid].x * std::pow(10, dec) + 0.5f) / std::pow(10, dec);
