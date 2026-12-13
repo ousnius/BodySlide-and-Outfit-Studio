@@ -3254,6 +3254,7 @@ TEST_CASE("Failed transfer verification can restore touched slider values from i
     UndoStateShape& state = transferUndo.usss.back();
     state.SetTransferBaseline(before);
     REQUIRE(state.sparseTransferBefore.size() == 1);
+    CHECK(f.ops.TransferStateMatches(state, "Grow", true));
 
     TargetDataDiffs corrupt;
     corrupt[0] = {0,0.99f,0};
