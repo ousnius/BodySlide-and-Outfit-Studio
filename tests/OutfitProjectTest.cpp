@@ -2468,6 +2468,24 @@ TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo strok
         brush.strokeInit({&mesh}, start, undo);
         brush.brushAction(&mesh, end, nullptr, 0, undo.usss[0]);
     };
+    SECTION("A centered origin follows the initial gizmo pick for the entire stroke") {
+        mesh.verts[1] = {0,0,0};
+        start.center = {0,0,0};
+        float expectedRadius = 4;
+        int selected = 0;
+        SECTION("Positive X drives outward") {}
+        SECTION("Positive X without an explicit selection") { selected = -1; }
+        SECTION("Negative X still drives after crossing the plane") {
+            start.origin = {-0.5f,0,0};
+            end.origin = {0.5f,0,0};
+            expectedRadius = 2;
+        }
+        REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 5}}, selected, 0));
+        run(0);
+        CHECK(mesh.verts[0].x == Catch::Approx(-expectedRadius));
+        CHECK(mesh.verts[1].x == Catch::Approx(0));
+        CHECK(mesh.verts[2].x == Catch::Approx(expectedRadius));
+    }
     SECTION("Single off-center anchor reflects translation") {
         REQUIRE(brush.ConfigureIndividualOrigins({{start.center, 1.5f}}, 0, start.center.x));
         run(0);

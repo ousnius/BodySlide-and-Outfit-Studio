@@ -381,6 +381,7 @@ class TB_XForm : public TweakBrush {
     GizmoFrame activeFrame;
     bool aligned = false;
     bool mirrorFromRight = false;
+    bool mirrorFromPick = false;
     float mirrorPlaneX = 0.0f;
 
 public:
@@ -402,10 +403,12 @@ public:
     bool ConfigureIndividualOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins, int selected, float centerX);
     void SetMirrorPlaneX(float x) { mirrorPlaneX = x; }
     void SetInfluenceOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins) {
+        mirrorFromPick = false;
         influenceOrigins = origins;
         useInfluenceOrigins = true;
     }
     void ClearInfluenceOrigins() {
+        mirrorFromPick = false;
         influenceOrigins.clear();
         useInfluenceOrigins = false;
     }
