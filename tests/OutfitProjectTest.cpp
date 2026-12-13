@@ -3099,11 +3099,8 @@ TEST_CASE("Mirrored gizmo transforms use model space across differently transfor
         }
     }
 
-    const std::vector<TweakBrushInfluenceOrigin> twoOrigins{{{-2,0,0},2,{}}, {{2,0,0},2,{}}};
-    const std::vector<TweakBrushInfluenceOrigin> oneOrigin{{{2,0,0},2,{}}};
-    auto checkTransform = [&](int type, const Vector3& pickCenter, const Vector3& startOrigin,
-                              const Vector3& dragOrigin, const Vector3& expectedRight, const Vector3& expectedLeft,
-                              const std::vector<TweakBrushInfluenceOrigin>& origins, int selected) {
+    auto checkTransform = [&](int type, const Vector3& dragOrigin,
+                              const Vector3& expectedRight, const Vector3& expectedLeft) {
         for (Mesh* mesh : meshes)
             for (size_t i = 0; i < modelPoints.size(); ++i)
                 mesh->verts[i] = mesh->TransformPosModelToMesh(modelPoints[i]);
@@ -3114,8 +3111,8 @@ TEST_CASE("Mirrored gizmo transforms use model space across differently transfor
         brush.SetXFormType(type);
 
         TweakPickInfo start{};
-        start.origin = startOrigin;
-        start.center = pickCenter;
+        start.origin = {1,0,0};
+        start.center = {0,0,0};
         start.normal = {0,0,1};
         start.view = {1,0,0};
 
@@ -3181,8 +3178,11 @@ TEST_CASE("Mirrored individual origins apply symmetric transforms across differe
         }
     }
 
-    auto checkTransform = [&](int type, const Vector3& dragOrigin,
-                              const Vector3& expectedRight, const Vector3& expectedLeft) {
+    const std::vector<TweakBrushInfluenceOrigin> twoOrigins{{{-2,0,0},2,{}}, {{2,0,0},2,{}}};
+    const std::vector<TweakBrushInfluenceOrigin> oneOrigin{{{2,0,0},2,{}}};
+    auto checkTransform = [&](int type, const Vector3& pickCenter, const Vector3& startOrigin,
+                              const Vector3& dragOrigin, const Vector3& expectedRight, const Vector3& expectedLeft,
+                              const std::vector<TweakBrushInfluenceOrigin>& origins, int selected) {
         for (Mesh* mesh : meshes)
             for (size_t i = 0; i < modelPoints.size(); ++i)
                 mesh->verts[i] = mesh->TransformPosModelToMesh(modelPoints[i]);
@@ -3193,8 +3193,8 @@ TEST_CASE("Mirrored individual origins apply symmetric transforms across differe
         REQUIRE(brush.ConfigureIndividualOrigins(origins, selected));
 
         TweakPickInfo start{};
-        start.origin = {1,0,0};
-        start.center = {0,0,0};
+        start.origin = startOrigin;
+        start.center = pickCenter;
         start.normal = {0,0,1};
         start.view = {1,0,0};
 
