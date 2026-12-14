@@ -52,8 +52,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <wx/spinctrl.h>
 #include <wx/splitter.h>
 #include <wx/srchctrl.h>
+#include <wx/stattext.h>
 #include <wx/stdpaths.h>
 #include <wx/stopwatch.h>
+#include <wx/textctrl.h>
 #include <wx/timer.h>
 #include <wx/tokenzr.h>
 #include <wx/treectrl.h>
@@ -660,6 +662,7 @@ private:
 	void OnNewCombinedSlider(wxCommandEvent& event);
 	void OnSliderClone(wxCommandEvent& event);
 	void OnSliderNegate(wxCommandEvent& event);
+	void OnSliderTransfer(wxCommandEvent& event);
 	void OnSliderRigidify(wxCommandEvent& event);
 	void OnMaskAffected(wxCommandEvent& event);
 	void OnClearSlider(wxCommandEvent& event);

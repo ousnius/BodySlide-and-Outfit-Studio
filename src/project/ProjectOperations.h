@@ -251,6 +251,28 @@ struct EditSnapshot {
 	std::unordered_map<std::string, std::vector<float>> masks;
 };
 
+// Geometry is shared across sliders. Keep only fits and summaries until Apply.
+struct SliderTransferTarget {
+	nifly::NiShape* shape = nullptr;
+	std::vector<nifly::Vector3> points;
+	std::vector<size_t> groups;
+	nifly::MatTransform toLocal;
+};
+
+struct SliderTransferBatch {
+	struct Match {
+		size_t index;
+		double rms = 0;
+		std::vector<size_t> clearedGroups;
+	};
+	std::string name;
+	std::vector<MeshAnalysis::RigidMotion> motions;
+	std::vector<Match> targets;
+	bool needsReview = false;
+};
+
+enum class TransferStatus { Ready, Stationary, ReadError, FitError };
+
 // Edits a project the same way no matter who asks: the window, automation or an external API.
 // Operations change the project and the shape meshes only, and report what the GUI has to refresh.
 class ProjectOperations {
@@ -293,6 +315,25 @@ public:
 
 	// Morph of a slider on a shape in NIF coordinates, one delta per vertex
 	OpResult GetSliderDeltas(nifly::NiShape* shape, const std::string& sliderName, std::vector<nifly::Vector3>& outDeltas);
+
+	bool GetTransferGeometry(nifly::NiShape* shape, std::vector<nifly::Vector3>& points, nifly::MatTransform& toGlobal);
+	TransferStatus PlanSliderTransfer(nifly::NiShape* source,
+									  MeshAnalysis::TransferSource& geometry,
+									  const nifly::MatTransform& toGlobal,
+									  MeshAnalysis::TransferMode mode,
+									  const std::vector<SliderTransferTarget>& targets,
+									  bool replace,
+									  SliderTransferBatch& batch);
+	OpResult ValidateTransferWrites(const std::vector<SliderTransferBatch>& plan, const std::vector<SliderTransferTarget>& targets);
+	bool RemoveStaleTransferShapes(UndoStateProject& state, bool undo);
+	bool RestoreTransfer(nifly::NiShape* receiver, const UndoStateShape& state, const std::string& slider);
+	bool TransferStateMatches(const UndoStateShape& state, const std::string& slider, bool applied);
+	bool CalculateSliderTransfer(const SliderTransferBatch& batch,
+								 const SliderTransferTarget& target,
+								 bool replace,
+								 SliderTransferBatch::Match& match,
+								 std::unordered_map<uint16_t, nifly::Vector3>* changes = nullptr,
+								 std::vector<nifly::Vector3>* before = nullptr);
 
 	// Replaces the deltas of the given vertices, or adds to them. Deltas are in NIF coordinates.
 	OpResult SetSliderDeltas(nifly::NiShape* shape, const std::string& sliderName, const std::unordered_map<uint16_t, nifly::Vector3>& deltas, bool add);

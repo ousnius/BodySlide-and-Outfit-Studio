@@ -796,6 +796,9 @@
     <ClInclude Include="src\render\CursorDepth.h">
       <Filter>Rendering</Filter>
     </ClInclude>
+    <ClInclude Include="src\components\TransferPreset.h">
+      <Filter>Components</Filter>
+    </ClInclude>
     <ClInclude Include="src\components\MeshRefine.h">
       <Filter>Components</Filter>
     </ClInclude>

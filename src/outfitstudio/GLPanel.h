@@ -81,6 +81,7 @@ public:
 	size_t GetOriginCount() const { return attachedPivotAnchors.size(); }
 	int GetSelectedOrigin() const { return selectedPivotAnchorIndex; }
 	const std::string& GetOriginShape(size_t i) const { return attachedPivotAnchors.at(i).shapeName; }
+	int GetOriginVertex(size_t i) const { return attachedPivotAnchors.at(i).vertexIndex; }
 	float GetOriginRadius(size_t i) const { return attachedPivotAnchors.at(i).radius; }
 	void SelectOrigin(int index);
 	void SetSelectedPivotAnchorRadius(float radius);
@@ -183,6 +184,7 @@ public:
 
 	bool RestoreMode(UndoStateProject* usp);
 	void ApplyUndoState(UndoStateProject* usp, bool bUndo, bool bRender = true);
+	bool PrepareTransferReplay(UndoStateProject& state, bool undo);
 	bool UndoStroke();
 	bool RedoStroke();
 

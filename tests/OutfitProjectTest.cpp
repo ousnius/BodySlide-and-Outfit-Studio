@@ -1,5 +1,6 @@
 #include "components/AddOnSliders.h"
 #include "components/MaskOps.h"
+#include "components/MeshAnalysis.h"
 #include "components/SliderSetIndex.h"
 #include "components/TweakBrush.h"
 #include "project/BrushStrokeController.h"
@@ -2596,6 +2597,22 @@ TEST_CASE("Gizmo transforms use individual origins and the selected mirror plane
 	}
 }
 
+TEST_CASE("Rest-space slider undo and redo work without a viewport mesh", "[OutfitProject][Transfer]") {
+	ProjectFixture f;
+	UndoStateProject step;
+	const Vector3 movement(1, -2, 3);
+	REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, "Grow", {{0, movement}}, step).ok);
+	f.host.meshes.clear();
+	std::vector<Vector3> data;
+	f.ops.ApplyShapeEdits(step, true);
+	REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", data).ok);
+	REQUIRE_FALSE(data.empty());
+	CHECK(data.front().IsZero(true));
+	f.ops.ApplyShapeEdits(step, false);
+	REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", data).ok);
+	CHECK((data.front() - movement).IsZero(true));
+}
+
 TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo stroke", "[GizmoOrigins]") {
 	Mesh mesh;
 	mesh.nVerts = 4;
@@ -2737,6 +2754,150 @@ TEST_CASE("Individual origin setup chooses the mirror plane before a gizmo strok
 		REQUIRE_FALSE(brush.ConfigureIndividualOrigins({{start.center, 0}}, 0));
 		run(0);
 		CHECK(mesh.verts[2].x == Catch::Approx(3));
+	}
+}
+
+TEST_CASE("Transfer analysis and application agree without a dialog", "[OutfitProject][Transfer]") {
+	SavedProjectFixture f;
+	SliderTransferTarget target;
+	target.shape = f.skirt;
+	std::vector<Vector3> source;
+	nifly::MatTransform sourceTransform, targetTransform;
+	REQUIRE(f.ops.GetTransferGeometry(f.body, source, sourceTransform));
+	REQUIRE(f.ops.GetTransferGeometry(f.skirt, target.points, targetTransform));
+	target.toLocal = targetTransform.InverseTransform();
+	target.groups.resize(target.points.size(), 0);
+	SliderTransferBatch batch;
+	batch.name = "Grow";
+	const std::vector<Triangle> surface;
+	MeshAnalysis::TransferSource geometry(source, surface, {0}, false);
+	REQUIRE(f.ops.PlanSliderTransfer(f.body, geometry, sourceTransform, MeshAnalysis::TransferMode::Move, {target}, false, batch) == TransferStatus::Ready);
+	REQUIRE(batch.targets.size() == 1);
+	CHECK(batch.targets.front().clearedGroups.empty());
+	SliderTransferBatch::Match match{};
+	std::unordered_map<uint16_t, Vector3> changes;
+	std::vector<Vector3> before;
+	REQUIRE(f.ops.CalculateSliderTransfer(batch, target, false, match, &changes, &before));
+	CHECK(match.rms == Catch::Approx(batch.targets.front().rms));
+	CHECK(changes.size() == target.points.size());
+	UndoStateProject undo;
+	REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, batch.name, changes, undo).ok);
+	CHECK_FALSE(f.ops.CalculateSliderTransfer(batch, target, false, match));
+	REQUIRE(undo.usss.size() == 1);
+	auto& state = undo.usss.front();
+	state.SetTransferBaseline(before);
+	CHECK(f.ops.TransferStateMatches(state, batch.name, true));
+	f.ops.ApplyShapeEdits(undo, true);
+	CHECK(f.ops.TransferStateMatches(state, batch.name, false));
+	f.ops.ApplyShapeEdits(undo, false);
+	CHECK(f.ops.TransferStateMatches(state, batch.name, true));
+	SECTION("An identical transfer remains a no-op after saving and reopening") {
+		REQUIRE(f.Save().empty());
+		NonInteractiveHost host;
+		OutfitProject copy{f.skeleton, &host, false};
+		REQUIRE(copy.LoadFromSliderSet((f.projectFolder.path / "SliderSets" / "A.osp").u8string(), "A") == 0);
+		ProjectOperations reopened(copy, f.editor);
+		target.shape = copy.GetWorkNif()->FindBlockByName<NiShape>("Skirt");
+		REQUIRE(target.shape);
+		CHECK(reopened.TransferStateMatches(state, batch.name, true));
+		CHECK_FALSE(reopened.CalculateSliderTransfer(batch, target, true, match, &changes));
+		CHECK(changes.empty());
+	}
+	SECTION("Sharing the receiver with another shape prevents replay") {
+		f.project.activeSet.AddShapeTarget("Body", f.project.ShapeToTarget("Skirt"));
+		CHECK_FALSE(f.ops.ValidateTransferWrites({batch}, {target}).ok);
+		CHECK(f.ops.RemoveStaleTransferShapes(undo, true));
+		CHECK(undo.usss.empty());
+	}
+	SECTION("A converted toggle no longer accepts position edits") {
+		size_t index;
+		REQUIRE(f.project.SliderIndexFromName(batch.name, index));
+		f.project.SetSliderToggle(index, true);
+		CHECK_FALSE(f.ops.ValidateTransferWrites({batch}, {target}).ok);
+	}
+	SECTION("An out-of-history edit invalidates the transfer") {
+		REQUIRE(f.ops.SetSliderDeltas(f.skirt, batch.name, {{0, {0, 0, 0}}}, false).ok);
+		CHECK_FALSE(f.ops.TransferStateMatches(state, batch.name, true));
+	}
+}
+
+TEST_CASE("Split NIF targets share anchor coverage and undo stationary replacement", "[OutfitProject][Transfer]") {
+	using namespace MeshAnalysis;
+	ProjectFixture f;
+	REQUIRE(f.project.ImportNIF(WriteGridNif(f.folder.path, "Right.nif", "Right", 2, 0), false) == 0);
+	auto* nif = f.project.GetWorkNif();
+	auto* right = nif->FindBlockByName<NiShape>("Right");
+	REQUIRE(right);
+	std::vector<Vector3> leftPoints, rightPoints;
+	REQUIRE(nif->GetVertsForShape(f.skirt, leftPoints));
+	REQUIRE(nif->GetVertsForShape(right, rightPoints));
+	for (auto& v : leftPoints)
+		v.x -= 12;
+	nif->SetVertsForShape(f.skirt, leftPoints);
+	f.host.BuildMeshes();
+	std::vector<Triangle> leftTris, rightTris;
+	f.skirt->GetTriangles(leftTris);
+	right->GetTriangles(rightTris);
+	std::vector<Vector3> pivots{{-7, 5, 0}, {5, 5, 0}};
+	std::vector<size_t> counts(2), leftGroups, rightGroups;
+	REQUIRE(AssignTransferParts(leftPoints, leftTris, pivots, leftGroups, &counts));
+	CHECK(counts[1] == 0);
+	REQUIRE(AssignTransferParts(rightPoints, rightTris, pivots, rightGroups, &counts));
+	CHECK(counts[0] == leftPoints.size());
+	CHECK(counts[1] == rightPoints.size());
+	std::vector<RigidMotion> motions;
+	REQUIRE(FitTransfer(pivots, {}, {{0, 1, 0}, {}}, {0, 1}, TransferMode::Move, false, motions));
+	REQUIRE(f.ops.SetSliderDeltas(right, "Grow", {{0, {0, 0, 2}}}, false).ok);
+	std::vector<Vector3> leftOld, rightOld;
+	REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", leftOld).ok);
+	REQUIRE(f.ops.GetSliderDeltas(right, "Grow", rightOld).ok);
+	std::unordered_map<uint16_t, Vector3> changes;
+	double rms;
+	std::vector<size_t> clearedGroups;
+	UndoStateProject step;
+	REQUIRE(TransferChanges(leftPoints, leftGroups, motions, {}, leftOld, false, rms, clearedGroups, &changes));
+	CHECK(clearedGroups.empty());
+	REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, "Grow", changes, step).ok);
+	CHECK_FALSE(TransferChanges(rightPoints, rightGroups, motions, {}, rightOld, false, rms, clearedGroups, &changes));
+	CHECK(changes.empty());
+	REQUIRE(TransferChanges(rightPoints, rightGroups, motions, {}, rightOld, true, rms, clearedGroups, &changes));
+	CHECK(clearedGroups == std::vector<size_t>{1});
+	REQUIRE(f.ops.ChangeSliderDeltas(right, "Grow", changes, step).ok);
+	REQUIRE(step.usss.size() == 2);
+	step.usss[0].SetTransferBaseline(leftOld);
+	step.usss[1].SetTransferBaseline(rightOld);
+	REQUIRE_FALSE(f.ops.RemoveStaleTransferShapes(step, true));
+	auto verify = [&](bool applied) {
+		std::vector<Vector3> leftNow, rightNow;
+		REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", leftNow).ok);
+		REQUIRE(f.ops.GetSliderDeltas(right, "Grow", rightNow).ok);
+		for (size_t i = 0; i < leftNow.size(); i++)
+			CHECK((leftNow[i] - (applied ? Vector3(0, 1, 0) : leftOld[i])).IsZero(true));
+		for (size_t i = 0; i < rightNow.size(); i++)
+			CHECK((rightNow[i] - (applied ? Vector3() : rightOld[i])).IsZero(true));
+		if (applied)
+			CHECK_FALSE(TransferChanges(rightPoints, rightGroups, motions, {}, rightNow, true, rms, clearedGroups));
+	};
+	verify(true);
+	f.ops.ApplyShapeEdits(step, true);
+	verify(false);
+	f.ops.ApplyShapeEdits(step, false);
+	verify(true);
+	SECTION("A shared morph target blocks only the affected receiver") {
+		f.project.activeSet.AddShapeTarget("Body", "Right");
+		REQUIRE(f.ops.RemoveStaleTransferShapes(step, true));
+		REQUIRE(step.usss.size() == 1);
+		CHECK(step.usss.front().shapeName == f.skirt->name.get());
+	}
+	SECTION("A changed value blocks only the affected receiver") {
+		REQUIRE(f.ops.SetSliderDeltas(right, "Grow", {{0, {0, 0, 5}}}, false).ok);
+		REQUIRE(f.ops.RemoveStaleTransferShapes(step, true));
+		REQUIRE(step.usss.size() == 1);
+		CHECK(step.usss.front().shapeName == f.skirt->name.get());
+		f.ops.ApplyShapeEdits(step, true);
+		std::vector<Vector3> unaffected;
+		REQUIRE(f.ops.GetSliderDeltas(right, "Grow", unaffected).ok);
+		CHECK(unaffected[0].z == Catch::Approx(5.f));
 	}
 }
 
@@ -2929,6 +3090,53 @@ TEST_CASE("Aligned gizmos near either X pole restore the exact stroke start", "[
 	}
 }
 
+TEST_CASE("Transfer history preserves neighboring steps and follows renames", "[TransferHistory]") {
+	UndoHistory history;
+	auto* first = history.PushState();
+	first->sliderName = "Grow";
+	first->usss.resize(1);
+	first->usss.front().shapeName = "Skirt";
+	first->usss.front().SetTransferBaseline({Vector3()});
+	history.PushState();
+	auto* last = history.PushState();
+	REQUIRE(history.BackStepHistory());
+	history.DiscardStep(true);
+	CHECK(history.GetCurState() == first);
+	CHECK(history.GetNextState() == last);
+	REQUIRE(history.BackStepHistory());
+	history.RenameTransferShape("Skirt", "Dress");
+	history.RenameTransferSlider("Grow", "Expand");
+	CHECK(history.GetNextState()->sliderName == "Expand");
+	CHECK(history.GetNextState()->usss.front().shapeName == "Dress");
+	history.DiscardStep(false);
+	CHECK_FALSE(history.CanUndo());
+	CHECK(history.GetNextState() == last);
+	REQUIRE(history.ForwardStepHistory());
+	history.DiscardStep(true);
+	CHECK_FALSE(history.CanUndo());
+	CHECK_FALSE(history.CanRedo());
+}
+
+TEST_CASE("Slider transfer rejects colliding storage before the first write", "[OutfitProject][Transfer]") {
+	ProjectFixture f;
+	f.project.AddEmptySlider("2Grow");
+	REQUIRE(f.project.ImportNIF(WriteGridNif(f.folder.path, "Skirt2.nif", "Skirt2", 2, 0), false) == 0);
+	SliderTransferTarget left, right;
+	left.shape = f.skirt;
+	right.shape = f.project.GetWorkNif()->FindBlockByName<NiShape>("Skirt2");
+	REQUIRE(right.shape);
+	SliderTransferBatch a, b;
+	a.name = "2Grow";
+	a.targets.push_back({0, 0, {}});
+	b.name = "Grow";
+	b.targets.push_back({1, 0, {}});
+	REQUIRE(f.ops.ValidateTransferWrites({a}, {left, right}).ok);
+	REQUIRE(f.ops.ValidateTransferWrites({b}, {left, right}).ok);
+	CHECK_FALSE(f.ops.ValidateTransferWrites({a, b}, {left, right}).ok);
+	REQUIRE(f.ops.SetSliderDeltas(left.shape, a.name, {{0, {0, 1, 0}}}, false).ok);
+	CHECK_FALSE(f.ops.ValidateTransferWrites({b}, {left, right}).ok);
+}
+
 TEST_CASE("Individual origins freeze ownership per mesh and release it between strokes", "[GizmoOrigins]") {
 	Mesh a, b;
 	b.SetXformMeshToModel({{3, 0, 0}, {}, 2});
@@ -2974,6 +3182,30 @@ TEST_CASE("Anchor normals use each incident face once and follow the live mesh",
 	CHECK(mesh.LiveVertexNormal(0) == Vector3(-3, 0, 1));
 	CHECK(mesh.LiveVertexNormal(mesh.nVerts).IsZero());
 }
+
+TEST_CASE("Transfer baselines preserve touched values and the original size", "[TransferHistory]") {
+	for (int changed : {2, 20}) {
+		UndoStateShape state;
+		std::vector<Vector3> before(20);
+		before[1] = {0, 2, 0};
+		before[19] = {1, 0, 0};
+		for (int i = 0; i < changed; ++i)
+			state.restDiffs[19 - i] = {0, 1, 0};
+		state.SetTransferBaseline(before);
+		CHECK(state.transferVertexCount == before.size());
+		for (const auto& entry : state.restDiffs)
+			CHECK(state.TransferValueBefore(entry.first) == before[entry.first]);
+		if (changed == 2) {
+			CHECK(state.transferBefore.empty());
+			CHECK(state.sparseTransferBefore.size() == 1);
+		}
+		state.SetTransferBaseline(std::vector<Vector3>(20));
+		CHECK(state.transferVertexCount == 20);
+		CHECK(state.transferBefore.empty());
+		CHECK(state.sparseTransferBefore.empty());
+	}
+}
+
 
 TEST_CASE("Mirrored gizmo transforms use model space across differently transformed meshes", "[GizmoOrigins]") {
 	const std::vector<Vector3> modelPoints{{2, 0, 0}, {-2, 0, 0}};
@@ -3036,6 +3268,20 @@ TEST_CASE("Mirrored gizmo transforms use model space across differently transfor
 	// A 45-degree rotation must preserve the X-mirrored relationship.
 	const float c = std::sqrt(0.5f);
 	checkTransform(1, {c, c, 0}, {std::sqrt(2.0f), std::sqrt(2.0f), 0}, {-std::sqrt(2.0f), std::sqrt(2.0f), 0});
+}
+
+TEST_CASE("Transfer baselines choose sparse storage by retained prior values", "[TransferHistory]") {
+	UndoStateShape state;
+	std::vector<Vector3> before(100);
+	before[42] = {0, 2, 0};
+	for (int i = 0; i < 90; ++i)
+		state.restDiffs[i] = {0, 1, 0};
+
+	state.SetTransferBaseline(before);
+	CHECK(state.transferBefore.empty());
+	REQUIRE(state.sparseTransferBefore.size() == 1);
+	CHECK(state.TransferValueBefore(42) == before[42]);
+	CHECK(state.TransferValueBefore(41).IsZero());
 }
 
 TEST_CASE("Mirrored individual origins apply symmetric transforms across differently transformed meshes", "[GizmoOrigins]") {
@@ -3111,4 +3357,158 @@ TEST_CASE("Mirrored individual origins apply symmetric transforms across differe
 	// A single right-side anchor must create a reflected left-side region.
 	checkTransform(0, {2, 0, 0}, {3, 0, 0}, {4, 0, 0}, {3, 1, 0}, {-3, 1, 0}, oneOrigin, 0);
 	checkTransform(1, {2, 0, 0}, {3, 0, 0}, {2 + c, c, 0}, {2 - c, c, 0}, {-2 + c, c, 0}, oneOrigin, 0);
+}
+
+TEST_CASE("Failed transfer verification can restore touched slider values from its sparse baseline", "[TransferHistory]") {
+	ProjectFixture f;
+
+	TargetDataDiffs initial;
+	initial[0] = {0, 0.25f, 0};
+	initial[3] = {0, 0.5f, 0};
+	f.project.SetSliderFromDiff("Grow", f.skirt, initial);
+
+	std::vector<Vector3> before;
+	REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", before).ok);
+
+	TargetDataDiffs changes;
+	changes[0] = {0, 0.1f, 0};
+	changes[1] = {0, 0.2f, 0};
+	UndoStateProject transferUndo;
+	REQUIRE(f.ops.ChangeSliderDeltas(f.skirt, "Grow", changes, transferUndo).ok);
+	REQUIRE(transferUndo.usss.size() == 1);
+
+	UndoStateShape& state = transferUndo.usss.back();
+	state.SetTransferBaseline(before);
+	REQUIRE(state.sparseTransferBefore.size() == 1);
+	CHECK(f.ops.TransferStateMatches(state, "Grow", true));
+
+	TargetDataDiffs corrupt;
+	corrupt[0] = {0, 0.99f, 0};
+	REQUIRE(f.ops.SetSliderDeltas(f.skirt, "Grow", corrupt, false).ok);
+	CHECK_FALSE(f.ops.TransferStateMatches(state, "Grow", true));
+
+	CHECK_FALSE(f.ops.RestoreTransfer(f.body, state, "Grow"));
+	++state.transferVertexCount;
+	CHECK_FALSE(f.ops.RestoreTransfer(f.skirt, state, "Grow"));
+	--state.transferVertexCount;
+	REQUIRE(f.ops.RestoreTransfer(f.skirt, state, "Grow"));
+	CHECK(f.ops.TransferStateMatches(state, "Grow", false));
+
+	std::vector<Vector3> after;
+	REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", after).ok);
+	REQUIRE(after.size() == before.size());
+	CHECK(after[0].IsNearlyEqualTo(before[0]));
+	CHECK(after[1].IsNearlyEqualTo(before[1]));
+	CHECK(after[3].IsNearlyEqualTo(before[3]));
+}
+
+TEST_CASE("Transfer rollback corrects sub-epsilon errors and verifies the readback", "[TransferHistory]") {
+	ProjectFixture f;
+	TargetDataDiffs initial;
+	initial[0] = {1, 0, 0};
+	f.project.SetSliderFromDiff("Grow", f.skirt, initial);
+	std::vector<Vector3> before;
+	REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", before).ok);
+
+	UndoStateShape state;
+	state.shapeName = f.skirt->name.get();
+	for (size_t i = 0; i < before.size(); ++i)
+		state.restDiffs[static_cast<int>(i)] = {0, 1, 0};
+	state.SetTransferBaseline(before);
+	REQUIRE(state.sparseTransferBefore.size() == 1);
+	initial[0].x += 0.00005f;
+	f.project.SetSliderFromDiff("Grow", f.skirt, initial);
+	REQUIRE_FALSE(f.ops.TransferStateMatches(state, "Grow", false));
+	REQUIRE(f.ops.RestoreTransfer(f.skirt, state, "Grow"));
+	CHECK(f.ops.TransferStateMatches(state, "Grow", false));
+
+	// A large correction loses the unit offset in float arithmetic.
+	// The attempted write must not count as a verified restoration.
+	initial[0].x = 1.0e8f;
+	f.project.SetSliderFromDiff("Grow", f.skirt, initial);
+	REQUIRE_FALSE(f.ops.RestoreTransfer(f.skirt, state, "Grow"));
+	CHECK_FALSE(f.ops.TransferStateMatches(state, "Grow", false));
+}
+
+TEST_CASE("Transfer snapshots switch to dense storage above one quarter occupancy", "[TransferHistory]") {
+	UndoStateShape state;
+	std::vector<Vector3> before(100);
+	for (int i = 99; i >= 0; --i)
+		state.restDiffs[i] = {0, 1, 0};
+	for (int i = 0; i < 100; i += 4)
+		before[i] = {1, 0, 0};
+	state.SetTransferBaseline(before);
+	REQUIRE(state.sparseTransferBefore.size() == 25);
+	for (int i = 0; i < 100; ++i)
+		CHECK(state.TransferValueBefore(i) == before[i]);
+	before[99] = {0, 0, 1};
+	state.SetTransferBaseline(before);
+	CHECK(state.sparseTransferBefore.empty());
+	CHECK(state.transferBefore == before);
+}
+
+TEST_CASE("Transfer history scales across 10 receivers and 41 sliders", "[TransferStress]") {
+	ProjectFixture f;
+	std::vector<SliderTransferTarget> targets(10);
+	for (int k = 0; k < 10; ++k) {
+		const auto name = "Receive" + std::to_string(k);
+		REQUIRE(f.project.ImportNIF(WriteGridNif(f.folder.path, name + ".nif", name, 140, 0.2f + k), false) == 0);
+		auto& target = targets[k];
+		target.shape = f.project.GetWorkNif()->FindBlockByName<NiShape>(name);
+		nifly::MatTransform transform;
+		REQUIRE(f.ops.GetTransferGeometry(target.shape, target.points, transform));
+		target.toLocal = transform.InverseTransform();
+		target.groups.resize(target.points.size());
+	}
+
+	std::vector<SliderTransferBatch> plan(41);
+	for (int i = 0; i < 41; ++i) {
+		auto& batch = plan[i];
+		batch.name = "Lift" + std::to_string(i);
+		f.project.AddEmptySlider(batch.name);
+		batch.motions.resize(1);
+		batch.motions[0].movement = {0, 2, 0};
+		for (int j = 0; j < 10; ++j) {
+			SliderTransferBatch::Match match{};
+			match.index = j;
+			REQUIRE(f.ops.CalculateSliderTransfer(batch, targets[j], false, match));
+			batch.targets.push_back(match);
+		}
+	}
+	REQUIRE(f.ops.ValidateTransferWrites(plan, targets).ok);
+
+	UndoHistory history;
+	for (auto& batch : plan) {
+		auto undo = std::make_unique<UndoStateProject>();
+		for (auto& match : batch.targets) {
+			auto& target = targets[match.index];
+			std::vector<Vector3> before;
+			TargetDataDiffs changes;
+			REQUIRE(f.ops.CalculateSliderTransfer(batch, target, false, match, &changes, &before));
+			REQUIRE(f.ops.ChangeSliderDeltas(target.shape, batch.name, changes, *undo).ok);
+			auto& state = undo->usss.back();
+			state.SetTransferBaseline(std::move(before));
+			REQUIRE(f.ops.TransferStateMatches(state, batch.name, true));
+		}
+		history.PushState(std::move(undo));
+	}
+
+	for (bool undo : {true, false}) {
+		int count = 0;
+		while (undo ? history.CanUndo() : history.CanRedo()) {
+			auto* state = undo ? history.GetCurState() : history.GetNextState();
+			REQUIRE(state);
+			CHECK_FALSE(f.ops.RemoveStaleTransferShapes(*state, undo));
+			f.ops.ApplyShapeEdits(*state, undo);
+			for (auto& shapeState : state->usss)
+				REQUIRE(f.ops.TransferStateMatches(shapeState, state->sliderName, !undo));
+
+			if (undo)
+				history.BackStepHistory();
+			else
+				history.ForwardStepHistory();
+			++count;
+		}
+		CHECK(count == 40);
+	}
 }
