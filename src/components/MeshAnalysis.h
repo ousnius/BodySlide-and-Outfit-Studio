@@ -241,13 +241,14 @@ class TransferSource {
     const std::vector<nifly::Triangle>& surface;
     std::vector<int> anchors;
     bool master;
+    bool allowScale;
     std::vector<size_t> groups;
     std::vector<std::vector<int>> neighbors;
 
 public:
     TransferSource(const std::vector<nifly::Vector3>& points, const std::vector<nifly::Triangle>& triangles,
-                   const std::vector<int>& vertices, bool manual)
-        : body(points), surface(triangles), anchors(vertices), master(manual) {}
+                   const std::vector<int>& vertices, bool manual, bool uniformScale = false)
+        : body(points), surface(triangles), anchors(vertices), master(manual), allowScale(uniformScale) {}
 
     bool Fit(const std::vector<nifly::Vector3>& delta, TransferMode mode, std::vector<RigidMotion>& motions);
 };

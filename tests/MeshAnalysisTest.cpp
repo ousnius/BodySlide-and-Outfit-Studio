@@ -834,3 +834,50 @@ TEST_CASE("Master groups retain separate corrections across sliders", "[MeshAnal
     }
     CHECK_FALSE(FitTransfer({{1,0,0},{1,0,0}}, {}, {{},{0,2,0}}, {0,1}, TransferMode::Move, false, motions));
 }
+
+TEST_CASE("Uniform transfer scaling is optional and preserves the fitted pivot", "[MeshAnalysis][Transfer]") {
+    using namespace MeshAnalysis;
+    const std::vector<Vector3> points{{4,2,1}, {5,2,1}, {4,3,1}};
+    const std::vector<Triangle> triangles{{0,1,2}};
+    for (bool master : {false, true}) {
+        TransferSource rigid(points, triangles, {0}, master);
+        TransferSource scaled(points, triangles, {0}, master, true);
+        for (float factor : {0.5f, 2.0f}) {
+            // Rotate 90 degrees around Z, scale and translate.
+            const std::vector<Vector3> delta{{1,2,0}, {0,2+factor,0}, {1-factor,1,0}};
+            std::vector<RigidMotion> motions;
+            for (auto mode : {TransferMode::Anchored, TransferMode::Centroid}) {
+                REQUIRE(rigid.Fit(delta, mode, motions));
+                CHECK(motions.front().turn.scale == 1.0);
+                REQUIRE(scaled.Fit(delta, mode, motions));
+                REQUIRE(motions.size() == 1);
+                CHECK(motions.front().turn.scale == Catch::Approx(factor));
+                CHECK(motions.front().fit.rms < 1e-5);
+                CHECK(motions.front().Delta(points[0]).DistanceTo(delta[0]) < 1e-5f);
+                CHECK(motions.front().Delta({4,2,3}).DistanceTo({1,2,2*factor-2}) < 1e-5f);
+            }
+            REQUIRE(scaled.Fit(delta, TransferMode::Move, motions));
+            CHECK(motions.front().turn.scale == 1.0);
+        }
+    }
+}
+
+TEST_CASE("Transfer scaling defaults off for older presets", "[Transfer]") {
+    using namespace MeshAnalysis;
+    TransferPreset preset{"Body", true, 1, false, {"Size"}, "ST1 123 0"};
+    preset.allowScale = true;
+    auto decoded = TransferPreset::Decode(preset.Encode());
+    REQUIRE(decoded);
+    CHECK(decoded->allowScale);
+    auto data = nlohmann::json::parse(preset.Encode().substr(4));
+    data.erase("allowScale");
+    decoded = TransferPreset::Decode("ST2 " + data.dump());
+    REQUIRE(decoded);
+    CHECK_FALSE(decoded->allowScale);
+    data["allowScale"] = "false";
+    CHECK_FALSE(TransferPreset::Decode("ST2 " + data.dump()));
+    preset.mode = 0;
+    decoded = TransferPreset::Decode(preset.Encode());
+    REQUIRE(decoded);
+    CHECK_FALSE(decoded->allowScale);
+}

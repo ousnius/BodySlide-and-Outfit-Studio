@@ -1019,6 +1019,9 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
     auto* checked = button(choices, _("Use checked sliders"));
     auto* all = button(choices, _("Select all"));
     auto* clear = button(choices, _("Clear selection"));
+    auto* scaling = new wxCheckBox(&dialog, wxID_ANY, _("Allow uniform scaling"));
+    scaling->SetToolTip(_("Resize each piece equally along all axes using its anchor's fitted scale."));
+    choices->Add(scaling, 0, wxTOP, 8);
     auto* overwrite = new wxCheckBox(&dialog, wxID_ANY, _("Replace existing morphs"));
     choices->Add(overwrite, 0, wxTOP, 8);
     choices->Add(new wxStaticText(&dialog, wxID_ANY, _("Whole pieces, including masked vertices.")), 0, wxTOP, 5);
@@ -1102,6 +1105,12 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         analyze->Enable(!anchors.empty() && !targets.empty());
         dialog.Layout();
     };
+    auto updateScaling = [&]() {
+        const bool enabled = mode->GetSelection() > 0;
+        scaling->Enable(enabled);
+        if (!enabled)
+            scaling->SetValue(false);
+    };
     auto updateSource = [&]() {
         origin = sources[source->GetSelection()];
         mode->Clear();
@@ -1111,8 +1120,9 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             mode->Append(_("Move and rotate using patch centroid"));
         }
         else
-            mode->Append(_("Copy rigid movement and rotation"));
+            mode->Append(_("Copy movement and rotation"));
         mode->SetSelection(0);
+        updateScaling();
         targets.clear();
         wxString details;
         for (auto* shape : selected) {
@@ -1166,7 +1176,11 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
     for (auto* b : {active, checked, all, clear})
         b->Bind(wxEVT_BUTTON, [&, b](wxCommandEvent&) { selectSliders(b); });
     source->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { updateSource(); });
-    mode->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { invalidate(); });
+    mode->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) {
+        updateScaling();
+        invalidate();
+    });
+    scaling->Bind(wxEVT_CHECKBOX, [&](wxCommandEvent&) { invalidate(); });
     overwrite->Bind(wxEVT_CHECKBOX, [&](wxCommandEvent&) { invalidate(); });
     // Keep rows stationary while the user unchecks several flagged sliders.
     sliders->Bind(wxEVT_CHECKLISTBOX, [&](wxCommandEvent&) { invalidate(true); });
@@ -1190,6 +1204,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         preset.source = origin->name.get();
         preset.reference = origin == ref;
         preset.mode = mode->GetSelection();
+        preset.allowScale = scaling->GetValue();
         preset.replace = overwrite->GetValue();
         preset.anchors = "ST1 " + std::to_string(TransferTopology(body.size(), surface));
         for (int id : anchors)
@@ -1272,6 +1287,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
         size_t restored = 0;
         if (!legacy) {
             mode->SetSelection(preset->mode);
+            scaling->SetValue(preset->allowScale);
             overwrite->SetValue(preset->replace);
             for (size_t i = 0; i < names.size(); ++i) {
                 bool on = preset->sliders.count(names[i]) != 0;
@@ -1279,6 +1295,9 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
                 restored += on;
             }
         }
+        if (legacy)
+            scaling->SetValue(false);
+        updateScaling();
         anchors = std::move(ids);
         showAnchors();
         wxString status = _("Loaded: ") + file.GetFilename() + " - " + source->GetStringSelection() + "\n";
@@ -1325,7 +1344,7 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             return;
         }
         size_t count = 0, requested = 0;
-        TransferSource geometry(body, surface, anchors, origin != ref);
+        TransferSource geometry(body, surface, anchors, origin != ref, scaling->GetValue());
         auto fitMode = origin != ref && mode->GetSelection() ? TransferMode::Centroid : static_cast<TransferMode>(mode->GetSelection());
         for (size_t i = 0; i < names.size(); i++) {
             if (!sliders->IsChecked(rowFor[i]))
@@ -1349,8 +1368,10 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             for (size_t k = 0; k < anchors.size(); k++) {
                 auto& f = batch.motions[k].fit;
                 text += wxString::Format(_("  Anchor %d: %zu samples, RMS %.5f, maximum %.5f\n"), anchors[k], f.samples, f.rms, f.maximum);
+                if (scaling->GetValue())
+                    text += wxString::Format(_("    Uniform scale: %.2f%%\n"), 100.0 * batch.motions[k].turn.scale);
             }
-            if (batch.needsReview)
+            if (!batch.targets.empty() && batch.needsReview)
                 text += _("  Check fit: RMS error exceeds 25% of source movement.\n");
             for (const auto& match : batch.targets) {
                 const size_t j = match.index;
@@ -1391,6 +1412,8 @@ void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent&) {
             summary += _("Choose at least one position slider.\n");
         else if (!overwrite->GetValue())
             summary += _("Existing and linked morphs are protected. Empty or unchanged transfers are skipped.\n");
+        if (!plan.empty() && scaling->GetValue())
+            summary += _("Uniform scaling is on. Pieces may change size.\n");
         if (!plan.empty() && fitMode != TransferMode::Move)
             summary += _("Rotation preserves shape at 100%. Intermediate or combined sliders can distort rigid pieces.\n");
         if (plan.size() > 40)

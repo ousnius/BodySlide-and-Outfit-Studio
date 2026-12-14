@@ -1080,7 +1080,7 @@ bool TransferSource::Fit(const std::vector<Vector3>& delta, TransferMode mode, s
             else {
                 if (!HasArea(from, from.front()) || !HasArea(to, to.front()))
                     return false;
-                motion.turn = BestFitTransform(from, to, nullptr, false);
+                motion.turn = BestFitTransform(from, to, nullptr, allowScale);
                 motion.pivot = body[anchors[k]];
                 motion.movement = motion.turn.Apply(motion.pivot) - motion.pivot;
                 motion.turn.translation = Vector3();
@@ -1133,7 +1133,7 @@ bool TransferSource::Fit(const std::vector<Vector3>& delta, TransferMode mode, s
                     from.push_back(from[i] * -1.0f);
                     to.push_back(to[i] * -1.0f);
                 }
-            fit = BestFitTransform(from, to, nullptr, false);
+            fit = BestFitTransform(from, to, nullptr, allowScale);
             if (mode == TransferMode::Anchored)
                 fit.translation = Vector3();
         }

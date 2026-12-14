@@ -21,9 +21,11 @@ struct TransferPreset {
     std::set<std::string> sliders;
     std::string anchors; // Same topology and vertex checks as legacy ST1 files.
 
+    bool allowScale = false;
+
     std::string Encode() const {
         return "ST2 " + nlohmann::json{{"source", source}, {"reference", reference}, {"mode", mode},
-            {"replace", replace}, {"sliders", sliders}, {"anchors", anchors}}.dump();
+            {"replace", replace}, {"allowScale", allowScale}, {"sliders", sliders}, {"anchors", anchors}}.dump();
     }
 
     static bool Save(const std::filesystem::path& destination, const std::string& data) {
@@ -72,6 +74,11 @@ struct TransferPreset {
         j["reference"].get_to(p.reference);
         j["mode"].get_to(p.mode);
         j["replace"].get_to(p.replace);
+        if (j.contains("allowScale")) {
+            if (!j["allowScale"].is_boolean())
+                return {};
+            p.allowScale = p.mode != 0 && j["allowScale"].get<bool>();
+        }
         j["anchors"].get_to(p.anchors);
         if (p.source.empty() || (!p.reference && p.mode > 1) || p.anchors.size() > 128)
             return {};
