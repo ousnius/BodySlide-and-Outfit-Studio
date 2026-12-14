@@ -21,8 +21,8 @@ jobs:
 
     env:
       BUILD_TYPE: RelWithDebInfo
-      # Exercise FBX on the feature branch in forks. Other builds can opt in with a repository variable.
-      BUILD_FBX: ${{ (vars.BSOS_ENABLE_FBXSDK == 'ON' || (github.event.repository.fork && github.ref == 'refs/heads/pr/anchored-slider-transfer')) && 'ON' || 'OFF' }}
+      # Exercise FBX on the feature and audit branches in forks. Other builds can opt in with a repository variable.
+      BUILD_FBX: ${{ (vars.BSOS_ENABLE_FBXSDK == 'ON' || (github.event.repository.fork && (github.ref == 'refs/heads/pr/anchored-slider-transfer' || github.ref == 'refs/heads/test/pr642-optimization-audit'))) && 'ON' || 'OFF' }}
       # Static like x64-windows-static, but release libraries only (.github/vcpkg-triplets)
       VCPKG_TARGET_TRIPLET: x64-windows-static-release
       # A vcpkg release, so the packages stay the same between runs and their binary cache can be reused. Update it
