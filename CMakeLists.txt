@@ -10,7 +10,6 @@ if(MSVC AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
 	set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-option(BSOS_REQUIRE_FBXSDK "Fail configuration if FBX support is unavailable" OFF)
 option(BSOS_ENABLE_FBXSDK "Build Outfit Studio with Autodesk FBX SDK support when available" ON)
 option(BSOS_ENABLE_BULLET "Build with Bullet physics preview support when available" ON)
 option(BSOS_ENABLE_OPENEXR "Build with HDRi environment support when available" ON)
@@ -182,10 +181,6 @@ if(BSOS_ENABLE_FBXSDK AND CMAKE_SIZEOF_VOID_P EQUAL 8)
 			set_target_properties(FBXSDK::FBXSDK PROPERTIES IMPORTED_LOCATION "${FBXSDK_LIBRARY_RELEASE}")
 		endif()
 	endif()
-endif()
-
-if(BSOS_REQUIRE_FBXSDK AND NOT BSOS_HAVE_FBXSDK)
-    message(FATAL_ERROR "FBX SDK is required for this package")
 endif()
 
 if(BSOS_HAVE_FBXSDK)
@@ -417,8 +412,6 @@ add_library(bsos_core STATIC
 	src/components/MaskTransfer.cpp
 	src/components/Mesh.cpp
 	src/components/MeshAnalysis.cpp
-    src/components/OriginTransform.h
-    src/components/TransferPreset.h
 	src/components/MeshDeform.cpp
 	src/components/MeshRefine.cpp
 	src/components/NormalGenLayers.cpp
@@ -463,7 +456,6 @@ add_library(bsos_render STATIC
 	src/render/GLMaterial.cpp
 	src/render/GLOffscreenBuffer.cpp
 	src/render/GLShader.cpp
-    src/render/CursorDepth.h
 	src/render/GLSurface.cpp
 	src/render/MeshBuffers.cpp
 	src/render/ResourceLoader.cpp

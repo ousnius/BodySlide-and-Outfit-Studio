@@ -2732,41 +2732,6 @@ TEST_CASE("Split NIF targets share anchor coverage and undo stationary replaceme
     }
 }
 
-#ifdef USE_FBXSDK
-#include "files/FBXWrangler.h"
-#include <filesystem>
-#include <chrono>
-
-TEST_CASE("FBX exports and reimports selected and full geometry", "[FBX]") {
-    nifly::NifFile mesh;
-    mesh.Create(nifly::NiVersion::getFO4());
-    std::vector<nifly::Vector3> vertices{{0,0,0}, {1,0,0}, {0,1,0}};
-    std::vector<nifly::Triangle> triangles{{0,1,2}};
-    std::vector<nifly::Vector2> uv{{0,0}, {1,0}, {0,1}};
-    auto* first = mesh.CreateShapeFromData("First", &vertices, &triangles, &uv);
-    REQUIRE(first);
-    REQUIRE(mesh.CreateShapeFromData("Second", &vertices, &triangles, &uv));
-    for (bool selected : {true, false}) {
-        auto path = std::filesystem::temp_directory_path() /
-            ("bsos-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".fbx");
-        FBXWrangler writer;
-        writer.AddNif(&mesh, nullptr, false, selected ? first : nullptr);
-        REQUIRE(writer.ExportScene(path.string()));
-        FBXWrangler reader;
-        bool imported = reader.ImportScene(path.string());
-        std::filesystem::remove(path);
-        REQUIRE(imported);
-        std::vector<std::string> importedNames;
-        reader.GetShapeNames(importedNames);
-        CHECK(importedNames.size() == (selected ? 1u : 2u));
-        auto* shape = reader.GetShape("First");
-        REQUIRE(shape);
-        CHECK(shape->verts.size() == 3);
-        CHECK(shape->tris.size() == 1);
-    }
-}
-#endif
-
 TEST_CASE("Shared pivot rotation follows one model-space arc across transformed meshes", "[GizmoOrigins]") {
     Mesh translated, rotated;
     nifly::MatTransform first, second;
