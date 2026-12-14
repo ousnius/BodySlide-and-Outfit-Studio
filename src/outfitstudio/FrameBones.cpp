@@ -1534,8 +1534,10 @@ void OutfitStudioFrame::ApplyPose() {
 	// deferred to the single ApplyPose that AnimationPlayer::Pause does.
 	const bool updateBVH = !animation->IsPlaying() && !physicsPreview->IsPumping();
 
+	glView->BeginAttachedPivotUpdate();
 	for (auto& shape : project->GetWorkNif()->GetShapes())
 		UpdateLiveMesh(shape, updateBVH);
+	glView->EndAttachedPivotUpdate();
 
 	// Bone overlays cost one GL mesh created and destroyed per bone, not worth
 	// paying for every frame while they are not being drawn.

@@ -497,7 +497,7 @@ void PhysicsPreview::Pump() {
 
 		// BVH rebuilds only serve picking and brushes; way too expensive per
 		// frame. StopPump does one full ApplyPose to catch up.
-		glView->UpdateMeshVertices(shape->name.get(), &verts, false, true, false);
+		glView->UpdateMeshVertices(shape->name.get(), &verts, false, true, false, nullptr, false);
 	}
 
 	if (cbVis && cbVis->IsChecked())

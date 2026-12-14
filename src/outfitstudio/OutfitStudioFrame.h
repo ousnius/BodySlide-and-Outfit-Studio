@@ -466,6 +466,8 @@ private:
 
 
 	void OnMenuItem(wxCommandEvent& event);
+	void OnEditPivotAnchors(wxCommandEvent& event);
+	void OnClearPivotAnchors(wxCommandEvent& event);
 	void OnPackProjects(wxCommandEvent& event);
 	void OnSettings(wxCommandEvent& event);
 	void OnMcpServer(wxCommandEvent& event);
@@ -806,6 +808,7 @@ public:
 	// Re-lays out the bottom panel, capping the scrolled tool area so the
 	// slider list below it keeps its room no matter how many panes are open.
 	void UpdateToolScrollLayout();
+	void UpdatePivotAnchorTools(bool editing, bool committed);
 	void ApplyPose();
 	// Called after a bone/node transform is applied, to re-enable the
 	// transform tool on the bones tab and refresh the bone tree icons so

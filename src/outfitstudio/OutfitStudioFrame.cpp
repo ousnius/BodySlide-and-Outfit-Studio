@@ -100,6 +100,10 @@ wxBEGIN_EVENT_TABLE(OutfitStudioFrame, wxFrame)
 	EVT_CLOSE(OutfitStudioFrame::OnClose)
 	EVT_MENU(XRCID("fileExit"), OutfitStudioFrame::OnExit)
 	EVT_MENU(XRCID("fileAbout"), OutfitStudioFrame::OnAbout)
+	EVT_MENU(XRCID("editPivotAnchors"), OutfitStudioFrame::OnEditPivotAnchors)
+	EVT_MENU(XRCID("editClearPivotAnchors"), OutfitStudioFrame::OnClearPivotAnchors)
+	EVT_MENU(XRCID("btnEditPivotAnchors"), OutfitStudioFrame::OnEditPivotAnchors)
+	EVT_MENU(XRCID("btnClearPivotAnchors"), OutfitStudioFrame::OnClearPivotAnchors)
 
 	EVT_MENU(wxID_ANY, OutfitStudioFrame::OnMenuItem)
 	EVT_MENU(XRCID("packProjects"), OutfitStudioFrame::OnPackProjects)
@@ -209,6 +213,7 @@ wxBEGIN_EVENT_TABLE(OutfitStudioFrame, wxFrame)
 	EVT_MENU(XRCID("btnEdgeSlide"), OutfitStudioFrame::OnToolOptionEdgeSlide)
 
 	EVT_MENU(XRCID("btnSelect"), OutfitStudioFrame::OnSelectTool)
+	EVT_MENU(XRCID("btnOriginRadius"), OutfitStudioFrame::OnSelectTool)
 	EVT_MENU(XRCID("btnTransform"), OutfitStudioFrame::OnSelectTool)
 	EVT_MENU(XRCID("btnPivot"), OutfitStudioFrame::OnSelectTool)
 	EVT_MENU(XRCID("btnVertexEdit"), OutfitStudioFrame::OnSelectTool)
@@ -496,6 +501,39 @@ OutfitStudioFrame::OutfitStudioFrame(const wxPoint& pos, const wxSize& size) {
 	notesPane = dynamic_cast<wxCollapsiblePane*>(FindWindowByName("notesPane"));
 	projectNotes = (wxTextCtrl*)FindWindowByName("projectNotes");
 
+	Bind(
+		wxEVT_MENU,
+		[this](wxCommandEvent& event) {
+			glView->SetGizmoXMirror(event.IsChecked());
+			menuBar->Check(XRCID("editGizmoXMirror"), event.IsChecked());
+			toolBarV->ToggleTool(XRCID("editGizmoXMirror"), event.IsChecked());
+		},
+		XRCID("editGizmoXMirror"));
+	Bind(
+		wxEVT_MENU,
+		[this](wxCommandEvent& event) {
+			glView->SetIndividualOrigins(event.IsChecked());
+			menuBar->Check(XRCID("editIndividualOrigins"), event.IsChecked());
+			toolBarV->ToggleTool(XRCID("editIndividualOrigins"), event.IsChecked());
+		},
+		XRCID("editIndividualOrigins"));
+	Bind(
+		wxEVT_MENU,
+		[this](wxCommandEvent& event) {
+			glView->SetNormalOrientation(event.IsChecked());
+			menuBar->Check(XRCID("editNormalOrientation"), event.IsChecked());
+			toolBarV->ToggleTool(XRCID("editNormalOrientation"), event.IsChecked());
+		},
+		XRCID("editNormalOrientation"));
+	Bind(
+		wxEVT_MENU,
+		[this](wxCommandEvent& event) {
+			glView->SetShowOriginAxes(event.IsChecked());
+			menuBar->Check(XRCID("editShowOriginAxes"), event.IsChecked());
+			toolBarV->ToggleTool(XRCID("editShowOriginAxes"), event.IsChecked());
+		},
+		XRCID("editShowOriginAxes"));
+
 	if (meshTabButton) {
 		meshTabButton->SetCheck();
 		currentTabButton = meshTabButton;
@@ -608,6 +646,7 @@ OutfitStudioFrame::OutfitStudioFrame(const wxPoint& pos, const wxSize& size) {
 	if (leftPanel) {
 		glView = new wxGLPanel(leftPanel, wxDefaultSize, GLSurface::GetGLAttribs());
 		glView->SetNotifyWindow(this);
+		UpdatePivotAnchorTools(false, false);
 		glView->SetColorsVisible(menuBar->IsChecked(XRCID("btnEnableVertexColors")));
 
 		float brushSize = OutfitStudioConfig.GetFloatValue("BrushSettings.brushsize");
@@ -1085,6 +1124,7 @@ std::string OutfitStudioFrame::GetBusyReason() {
 }
 
 void OutfitStudioFrame::RestoreEditSnapshot(const EditSnapshot& snapshot) {
+	glView->ClearAttachedPivot();
 	if (editor.bEditSlider)
 		ExitSliderEdit();
 
