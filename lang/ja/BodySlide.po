@@ -7173,35 +7173,35 @@ msgstr "ハード"
 
 #: res/xrc/ShapeProperties.xrc:125
 msgid "Specular Color"
-msgstr "スペキュラーカラー"
+msgstr "Specular Color"
 
 #: res/xrc/ShapeProperties.xrc:143
 msgid "Specular Strength"
-msgstr "スペキュラーの強さ"
+msgstr "Specular Strength"
 
 #: res/xrc/ShapeProperties.xrc:162
 msgid "Specular Power"
-msgstr "スペキュラーパワー"
+msgstr "Specular Power"
 
 #: res/xrc/ShapeProperties.xrc:202
 msgid "Emissive Color"
-msgstr "発光色"
+msgstr "Emissive Color"
 
 #: res/xrc/ShapeProperties.xrc:220
 msgid "Emissive Multiple"
-msgstr "発光の乗数"
+msgstr "Emissive Multiple"
 
 #: res/xrc/ShapeProperties.xrc:239
 msgid "Alpha"
-msgstr "アルファ"
+msgstr "Alpha"
 
 #: res/xrc/ShapeProperties.xrc:258
 msgid "Vertex Colors"
-msgstr "頂点カラー"
+msgstr "Vertex Colors"
 
 #: res/xrc/ShapeProperties.xrc:275
 msgid "Double Sided"
-msgstr "両面"
+msgstr "Double Sided"
 
 #: res/xrc/ShapeProperties.xrc:321
 msgid "Textures..."
@@ -7209,27 +7209,27 @@ msgstr "テクスチャ..."
 
 #: res/xrc/ShapeProperties.xrc:332
 msgid "Shader Flags"
-msgstr "シェーダーフラグ"
+msgstr "Shader Flags"
 
 #: res/xrc/ShapeProperties.xrc:343
 msgid "Shader Flags 1"
-msgstr "シェーダーフラグ 1"
+msgstr "Shader Flags 1"
 
 #: res/xrc/ShapeProperties.xrc:362
 msgid "Shader Flags 2"
-msgstr "シェーダーフラグ 2"
+msgstr "Shader Flags 2"
 
 #: res/xrc/ShapeProperties.xrc:399
 msgid "UV Offset"
-msgstr "UV オフセット"
+msgstr "UV Offset"
 
 #: res/xrc/ShapeProperties.xrc:433
 msgid "UV Scale"
-msgstr "UV スケール"
+msgstr "UV Scale"
 
 #: res/xrc/ShapeProperties.xrc:467
 msgid "Texture Clamp Mode"
-msgstr "テクスチャのクランプモード"
+msgstr "Texture Clamp Mode"
 
 #: res/xrc/ShapeProperties.xrc:477
 msgid "Clamp S Clamp T"
@@ -7249,119 +7249,119 @@ msgstr "Wrap S Wrap T"
 
 #: res/xrc/ShapeProperties.xrc:489
 msgid "Env Map Scale"
-msgstr "環境マップのスケール"
+msgstr "Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:506
 msgid "Refraction Strength"
-msgstr "屈折の強さ"
+msgstr "Refraction Strength"
 
 #: res/xrc/ShapeProperties.xrc:523
 msgid "Refr. Fire Period"
-msgstr "屈折の明滅周期"
+msgstr "Refr. Fire Period"
 
 #: res/xrc/ShapeProperties.xrc:540
 msgid "Parallax Max Passes"
-msgstr "視差の最大パス数"
+msgstr "Parallax Max Passes"
 
 #: res/xrc/ShapeProperties.xrc:557
 msgid "Parallax Scale"
-msgstr "視差のスケール"
+msgstr "Parallax Scale"
 
 #: res/xrc/ShapeProperties.xrc:574
 msgid "Lighting Effect 1"
-msgstr "ライティング効果 1"
+msgstr "Lighting Effect 1"
 
 #: res/xrc/ShapeProperties.xrc:591
 msgid "Lighting Effect 2"
-msgstr "ライティング効果 2"
+msgstr "Lighting Effect 2"
 
 #: res/xrc/ShapeProperties.xrc:608
 msgid "Skin Tint Color"
-msgstr "肌の色合い"
+msgstr "Skin Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:625
 msgid "Hair Tint Color"
-msgstr "髪の色合い"
+msgstr "Hair Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:642
 msgid "Inner Layer Thickness"
-msgstr "内層の厚さ"
+msgstr "Inner Layer Thickness"
 
 #: res/xrc/ShapeProperties.xrc:659
 msgid "Parallax Refr. Scale"
-msgstr "視差屈折スケール"
+msgstr "Parallax Refr. Scale"
 
 #: res/xrc/ShapeProperties.xrc:676
 msgid "Inner Layer Tex Scale"
-msgstr "内層のテクスチャスケール"
+msgstr "Inner Layer Tex Scale"
 
 #: res/xrc/ShapeProperties.xrc:710
 msgid "Parallax Envmap Str."
-msgstr "視差環境マップの強さ"
+msgstr "Parallax Envmap Str."
 
 #: res/xrc/ShapeProperties.xrc:727
 msgid "Sparkle Parameters"
-msgstr "きらめきのパラメーター"
+msgstr "Sparkle Parameters"
 
 #: res/xrc/ShapeProperties.xrc:779
 msgid "Eye Cubemap Scale"
-msgstr "目のキューブマップスケール"
+msgstr "Eye Cubemap Scale"
 
 #: res/xrc/ShapeProperties.xrc:796
 msgid "Left Eye Refl. Center"
-msgstr "左目の反射中心"
+msgstr "Left Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:839
 msgid "Right Eye Refl. Center"
-msgstr "右目の反射中心"
+msgstr "Right Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:882
 msgid "Wet Material"
-msgstr "濡れマテリアル"
+msgstr "Wet Material"
 
 #: res/xrc/ShapeProperties.xrc:898
 msgid "Subsurface Rolloff"
-msgstr "表面下散乱のロールオフ"
+msgstr "Subsurface Rolloff"
 
 #: res/xrc/ShapeProperties.xrc:915
 msgid "Rimlight Power"
-msgstr "リムライトの強さ"
+msgstr "Rimlight Power"
 
 #: res/xrc/ShapeProperties.xrc:932
 msgid "Backlight Power"
-msgstr "バックライトの強さ"
+msgstr "Backlight Power"
 
 #: res/xrc/ShapeProperties.xrc:949
 msgid "Grayscale To Palette"
-msgstr "グレースケール→パレット"
+msgstr "Grayscale To Palette"
 
 #: res/xrc/ShapeProperties.xrc:966
 msgid "Fresnel Power"
-msgstr "フレネルの強さ"
+msgstr "Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:983
 msgid "Wetness Spec Scale"
-msgstr "濡れのスペキュラースケール"
+msgstr "Wetness Spec Scale"
 
 #: res/xrc/ShapeProperties.xrc:1000
 msgid "Wetness Spec Power"
-msgstr "濡れのスペキュラーパワー"
+msgstr "Wetness Spec Power"
 
 #: res/xrc/ShapeProperties.xrc:1017
 msgid "Wetness Min Var"
-msgstr "濡れの最小変化量"
+msgstr "Wetness Min Var"
 
 #: res/xrc/ShapeProperties.xrc:1034
 msgid "Wetness Env Map Scale"
-msgstr "濡れの環境マップスケール"
+msgstr "Wetness Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:1051
 msgid "Wetness Fresnel Power"
-msgstr "濡れのフレネルの強さ"
+msgstr "Wetness Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:1068
 msgid "Wetness Metalness"
-msgstr "濡れのメタルネス"
+msgstr "Wetness Metalness"
 
 #: res/xrc/ShapeProperties.xrc:1089
 msgid "Transparency"
@@ -7369,23 +7369,23 @@ msgstr "透明度"
 
 #: res/xrc/ShapeProperties.xrc:1116
 msgid "Threshold"
-msgstr "しきい値"
+msgstr "Threshold"
 
 #: res/xrc/ShapeProperties.xrc:1156
 msgid "Vertex Alpha"
-msgstr "頂点アルファ"
+msgstr "Vertex Alpha"
 
 #: res/xrc/ShapeProperties.xrc:1174
 msgid "Alpha Test"
-msgstr "アルファテスト"
+msgstr "Alpha Test"
 
 #: res/xrc/ShapeProperties.xrc:1192
 msgid "Alpha Blend"
-msgstr "アルファブレンド"
+msgstr "Alpha Blend"
 
 #: res/xrc/ShapeProperties.xrc:1225
 msgid "Src Blend"
-msgstr "ソースブレンド"
+msgstr "Src Blend"
 
 #: res/xrc/ShapeProperties.xrc:1236 res/xrc/ShapeProperties.xrc:1266
 msgid "ONE"
@@ -7433,11 +7433,11 @@ msgstr "SRC_ALPHA_SAT"
 
 #: res/xrc/ShapeProperties.xrc:1255
 msgid "Dest Blend"
-msgstr "デスティネーションブレンド"
+msgstr "Dest Blend"
 
 #: res/xrc/ShapeProperties.xrc:1285
 msgid "Test Function"
-msgstr "テスト関数"
+msgstr "Test Function"
 
 #: res/xrc/ShapeProperties.xrc:1296
 msgid "ALWAYS"
@@ -7473,7 +7473,7 @@ msgstr "NEVER"
 
 #: res/xrc/ShapeProperties.xrc:1312
 msgid "No Sorter"
-msgstr "ソーターなし"
+msgstr "No Sorter"
 
 #: res/xrc/ShapeProperties.xrc:1363
 msgid "Copy from shape..."

@@ -7095,35 +7095,35 @@ msgstr "하드"
 
 #: res/xrc/ShapeProperties.xrc:125
 msgid "Specular Color"
-msgstr "스페큘러 색상"
+msgstr "Specular Color"
 
 #: res/xrc/ShapeProperties.xrc:143
 msgid "Specular Strength"
-msgstr "스페큘러 강도"
+msgstr "Specular Strength"
 
 #: res/xrc/ShapeProperties.xrc:162
 msgid "Specular Power"
-msgstr "스페큘러 파워"
+msgstr "Specular Power"
 
 #: res/xrc/ShapeProperties.xrc:202
 msgid "Emissive Color"
-msgstr "발광 색상"
+msgstr "Emissive Color"
 
 #: res/xrc/ShapeProperties.xrc:220
 msgid "Emissive Multiple"
-msgstr "발광 배수"
+msgstr "Emissive Multiple"
 
 #: res/xrc/ShapeProperties.xrc:239
 msgid "Alpha"
-msgstr "알파"
+msgstr "Alpha"
 
 #: res/xrc/ShapeProperties.xrc:258
 msgid "Vertex Colors"
-msgstr "버텍스 색상"
+msgstr "Vertex Colors"
 
 #: res/xrc/ShapeProperties.xrc:275
 msgid "Double Sided"
-msgstr "양면"
+msgstr "Double Sided"
 
 #: res/xrc/ShapeProperties.xrc:321
 msgid "Textures..."
@@ -7131,27 +7131,27 @@ msgstr "텍스처..."
 
 #: res/xrc/ShapeProperties.xrc:332
 msgid "Shader Flags"
-msgstr "셰이더 플래그"
+msgstr "Shader Flags"
 
 #: res/xrc/ShapeProperties.xrc:343
 msgid "Shader Flags 1"
-msgstr "셰이더 플래그 1"
+msgstr "Shader Flags 1"
 
 #: res/xrc/ShapeProperties.xrc:362
 msgid "Shader Flags 2"
-msgstr "셰이더 플래그 2"
+msgstr "Shader Flags 2"
 
 #: res/xrc/ShapeProperties.xrc:399
 msgid "UV Offset"
-msgstr "UV 오프셋"
+msgstr "UV Offset"
 
 #: res/xrc/ShapeProperties.xrc:433
 msgid "UV Scale"
-msgstr "UV 배율"
+msgstr "UV Scale"
 
 #: res/xrc/ShapeProperties.xrc:467
 msgid "Texture Clamp Mode"
-msgstr "텍스처 고정 모드"
+msgstr "Texture Clamp Mode"
 
 #: res/xrc/ShapeProperties.xrc:477
 msgid "Clamp S Clamp T"
@@ -7171,119 +7171,119 @@ msgstr "Wrap S Wrap T"
 
 #: res/xrc/ShapeProperties.xrc:489
 msgid "Env Map Scale"
-msgstr "환경 맵 배율"
+msgstr "Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:506
 msgid "Refraction Strength"
-msgstr "굴절 강도"
+msgstr "Refraction Strength"
 
 #: res/xrc/ShapeProperties.xrc:523
 msgid "Refr. Fire Period"
-msgstr "굴절 화염 주기"
+msgstr "Refr. Fire Period"
 
 #: res/xrc/ShapeProperties.xrc:540
 msgid "Parallax Max Passes"
-msgstr "시차 최대 패스"
+msgstr "Parallax Max Passes"
 
 #: res/xrc/ShapeProperties.xrc:557
 msgid "Parallax Scale"
-msgstr "시차 배율"
+msgstr "Parallax Scale"
 
 #: res/xrc/ShapeProperties.xrc:574
 msgid "Lighting Effect 1"
-msgstr "조명 효과 1"
+msgstr "Lighting Effect 1"
 
 #: res/xrc/ShapeProperties.xrc:591
 msgid "Lighting Effect 2"
-msgstr "조명 효과 2"
+msgstr "Lighting Effect 2"
 
 #: res/xrc/ShapeProperties.xrc:608
 msgid "Skin Tint Color"
-msgstr "피부 틴트 색상"
+msgstr "Skin Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:625
 msgid "Hair Tint Color"
-msgstr "머리카락 틴트 색상"
+msgstr "Hair Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:642
 msgid "Inner Layer Thickness"
-msgstr "내부 레이어 두께"
+msgstr "Inner Layer Thickness"
 
 #: res/xrc/ShapeProperties.xrc:659
 msgid "Parallax Refr. Scale"
-msgstr "시차 굴절 배율"
+msgstr "Parallax Refr. Scale"
 
 #: res/xrc/ShapeProperties.xrc:676
 msgid "Inner Layer Tex Scale"
-msgstr "내부 레이어 텍스처 배율"
+msgstr "Inner Layer Tex Scale"
 
 #: res/xrc/ShapeProperties.xrc:710
 msgid "Parallax Envmap Str."
-msgstr "시차 환경 맵 강도"
+msgstr "Parallax Envmap Str."
 
 #: res/xrc/ShapeProperties.xrc:727
 msgid "Sparkle Parameters"
-msgstr "반짝임 매개변수"
+msgstr "Sparkle Parameters"
 
 #: res/xrc/ShapeProperties.xrc:779
 msgid "Eye Cubemap Scale"
-msgstr "눈 큐브맵 배율"
+msgstr "Eye Cubemap Scale"
 
 #: res/xrc/ShapeProperties.xrc:796
 msgid "Left Eye Refl. Center"
-msgstr "왼쪽 눈 반사 중심"
+msgstr "Left Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:839
 msgid "Right Eye Refl. Center"
-msgstr "오른쪽 눈 반사 중심"
+msgstr "Right Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:882
 msgid "Wet Material"
-msgstr "젖은 머티리얼"
+msgstr "Wet Material"
 
 #: res/xrc/ShapeProperties.xrc:898
 msgid "Subsurface Rolloff"
-msgstr "서브서피스 롤오프"
+msgstr "Subsurface Rolloff"
 
 #: res/xrc/ShapeProperties.xrc:915
 msgid "Rimlight Power"
-msgstr "림라이트 파워"
+msgstr "Rimlight Power"
 
 #: res/xrc/ShapeProperties.xrc:932
 msgid "Backlight Power"
-msgstr "백라이트 파워"
+msgstr "Backlight Power"
 
 #: res/xrc/ShapeProperties.xrc:949
 msgid "Grayscale To Palette"
-msgstr "그레이스케일 팔레트 변환"
+msgstr "Grayscale To Palette"
 
 #: res/xrc/ShapeProperties.xrc:966
 msgid "Fresnel Power"
-msgstr "프레넬 파워"
+msgstr "Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:983
 msgid "Wetness Spec Scale"
-msgstr "젖음 스페큘러 배율"
+msgstr "Wetness Spec Scale"
 
 #: res/xrc/ShapeProperties.xrc:1000
 msgid "Wetness Spec Power"
-msgstr "젖음 스페큘러 파워"
+msgstr "Wetness Spec Power"
 
 #: res/xrc/ShapeProperties.xrc:1017
 msgid "Wetness Min Var"
-msgstr "젖음 최소 변화"
+msgstr "Wetness Min Var"
 
 #: res/xrc/ShapeProperties.xrc:1034
 msgid "Wetness Env Map Scale"
-msgstr "젖음 환경 맵 배율"
+msgstr "Wetness Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:1051
 msgid "Wetness Fresnel Power"
-msgstr "젖음 프레넬 파워"
+msgstr "Wetness Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:1068
 msgid "Wetness Metalness"
-msgstr "젖음 금속성"
+msgstr "Wetness Metalness"
 
 #: res/xrc/ShapeProperties.xrc:1089
 msgid "Transparency"
@@ -7291,23 +7291,23 @@ msgstr "투명도"
 
 #: res/xrc/ShapeProperties.xrc:1116
 msgid "Threshold"
-msgstr "임계값"
+msgstr "Threshold"
 
 #: res/xrc/ShapeProperties.xrc:1156
 msgid "Vertex Alpha"
-msgstr "버텍스 알파"
+msgstr "Vertex Alpha"
 
 #: res/xrc/ShapeProperties.xrc:1174
 msgid "Alpha Test"
-msgstr "알파 테스트"
+msgstr "Alpha Test"
 
 #: res/xrc/ShapeProperties.xrc:1192
 msgid "Alpha Blend"
-msgstr "알파 블렌드"
+msgstr "Alpha Blend"
 
 #: res/xrc/ShapeProperties.xrc:1225
 msgid "Src Blend"
-msgstr "소스 블렌드"
+msgstr "Src Blend"
 
 #: res/xrc/ShapeProperties.xrc:1236 res/xrc/ShapeProperties.xrc:1266
 msgid "ONE"
@@ -7355,11 +7355,11 @@ msgstr "SRC_ALPHA_SAT"
 
 #: res/xrc/ShapeProperties.xrc:1255
 msgid "Dest Blend"
-msgstr "대상 블렌드"
+msgstr "Dest Blend"
 
 #: res/xrc/ShapeProperties.xrc:1285
 msgid "Test Function"
-msgstr "테스트 함수"
+msgstr "Test Function"
 
 #: res/xrc/ShapeProperties.xrc:1296
 msgid "ALWAYS"
@@ -7395,7 +7395,7 @@ msgstr "NEVER"
 
 #: res/xrc/ShapeProperties.xrc:1312
 msgid "No Sorter"
-msgstr "정렬 안 함"
+msgstr "No Sorter"
 
 #: res/xrc/ShapeProperties.xrc:1363
 msgid "Copy from shape..."

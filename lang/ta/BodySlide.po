@@ -7194,35 +7194,35 @@ msgstr "கடினமான"
 
 #: res/xrc/ShapeProperties.xrc:125
 msgid "Specular Color"
-msgstr "ஸ்பெகுலர் வண்ணம்"
+msgstr "Specular Color"
 
 #: res/xrc/ShapeProperties.xrc:143
 msgid "Specular Strength"
-msgstr "ஸ்பெகுலர் வலிமை"
+msgstr "Specular Strength"
 
 #: res/xrc/ShapeProperties.xrc:162
 msgid "Specular Power"
-msgstr "ஸ்பெகுலர் சக்தி"
+msgstr "Specular Power"
 
 #: res/xrc/ShapeProperties.xrc:202
 msgid "Emissive Color"
-msgstr "உமிழ்வு வண்ணம்"
+msgstr "Emissive Color"
 
 #: res/xrc/ShapeProperties.xrc:220
 msgid "Emissive Multiple"
-msgstr "உமிழ்வுப் பெருக்கி"
+msgstr "Emissive Multiple"
 
 #: res/xrc/ShapeProperties.xrc:239
 msgid "Alpha"
-msgstr "ஆல்ஃபா"
+msgstr "Alpha"
 
 #: res/xrc/ShapeProperties.xrc:258
 msgid "Vertex Colors"
-msgstr "வெர்டெக்ஸ் வண்ணங்கள்"
+msgstr "Vertex Colors"
 
 #: res/xrc/ShapeProperties.xrc:275
 msgid "Double Sided"
-msgstr "இருபக்க"
+msgstr "Double Sided"
 
 #: res/xrc/ShapeProperties.xrc:321
 msgid "Textures..."
@@ -7230,27 +7230,27 @@ msgstr "டெக்ஸ்சர்கள்..."
 
 #: res/xrc/ShapeProperties.xrc:332
 msgid "Shader Flags"
-msgstr "ஷேடர் கொடிகள்"
+msgstr "Shader Flags"
 
 #: res/xrc/ShapeProperties.xrc:343
 msgid "Shader Flags 1"
-msgstr "ஷேடர் கொடிகள் 1"
+msgstr "Shader Flags 1"
 
 #: res/xrc/ShapeProperties.xrc:362
 msgid "Shader Flags 2"
-msgstr "ஷேடர் கொடிகள் 2"
+msgstr "Shader Flags 2"
 
 #: res/xrc/ShapeProperties.xrc:399
 msgid "UV Offset"
-msgstr "UV ஆஃப்செட்"
+msgstr "UV Offset"
 
 #: res/xrc/ShapeProperties.xrc:433
 msgid "UV Scale"
-msgstr "UV அளவு"
+msgstr "UV Scale"
 
 #: res/xrc/ShapeProperties.xrc:467
 msgid "Texture Clamp Mode"
-msgstr "டெக்ஸ்சர் Clamp பயன்முறை"
+msgstr "Texture Clamp Mode"
 
 #: res/xrc/ShapeProperties.xrc:477
 msgid "Clamp S Clamp T"
@@ -7270,75 +7270,75 @@ msgstr "Wrap S Wrap T"
 
 #: res/xrc/ShapeProperties.xrc:489
 msgid "Env Map Scale"
-msgstr "Env Map அளவு"
+msgstr "Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:506
 msgid "Refraction Strength"
-msgstr "ஒளிவிலகல் வலிமை"
+msgstr "Refraction Strength"
 
 #: res/xrc/ShapeProperties.xrc:523
 msgid "Refr. Fire Period"
-msgstr "ஒளிவிலகல் Fire காலம்"
+msgstr "Refr. Fire Period"
 
 #: res/xrc/ShapeProperties.xrc:540
 msgid "Parallax Max Passes"
-msgstr "Parallax அதிகபட்ச சுற்றுகள்"
+msgstr "Parallax Max Passes"
 
 #: res/xrc/ShapeProperties.xrc:557
 msgid "Parallax Scale"
-msgstr "Parallax அளவு"
+msgstr "Parallax Scale"
 
 #: res/xrc/ShapeProperties.xrc:574
 msgid "Lighting Effect 1"
-msgstr "ஒளியூட்டல் விளைவு 1"
+msgstr "Lighting Effect 1"
 
 #: res/xrc/ShapeProperties.xrc:591
 msgid "Lighting Effect 2"
-msgstr "ஒளியூட்டல் விளைவு 2"
+msgstr "Lighting Effect 2"
 
 #: res/xrc/ShapeProperties.xrc:608
 msgid "Skin Tint Color"
-msgstr "தோல் சாயல் வண்ணம்"
+msgstr "Skin Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:625
 msgid "Hair Tint Color"
-msgstr "முடி சாயல் வண்ணம்"
+msgstr "Hair Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:642
 msgid "Inner Layer Thickness"
-msgstr "உள் அடுக்குத் தடிமன்"
+msgstr "Inner Layer Thickness"
 
 #: res/xrc/ShapeProperties.xrc:659
 msgid "Parallax Refr. Scale"
-msgstr "Parallax ஒளிவிலகல் அளவு"
+msgstr "Parallax Refr. Scale"
 
 #: res/xrc/ShapeProperties.xrc:676
 msgid "Inner Layer Tex Scale"
-msgstr "உள் அடுக்கு டெக்ஸ்சர் அளவு"
+msgstr "Inner Layer Tex Scale"
 
 #: res/xrc/ShapeProperties.xrc:710
 msgid "Parallax Envmap Str."
-msgstr "Parallax Envmap வலிமை"
+msgstr "Parallax Envmap Str."
 
 #: res/xrc/ShapeProperties.xrc:727
 msgid "Sparkle Parameters"
-msgstr "மின்னல் அளவுருக்கள்"
+msgstr "Sparkle Parameters"
 
 #: res/xrc/ShapeProperties.xrc:779
 msgid "Eye Cubemap Scale"
-msgstr "கண் Cubemap அளவு"
+msgstr "Eye Cubemap Scale"
 
 #: res/xrc/ShapeProperties.xrc:796
 msgid "Left Eye Refl. Center"
-msgstr "இடது கண் பிரதிபலிப்பு மையம்"
+msgstr "Left Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:839
 msgid "Right Eye Refl. Center"
-msgstr "வலது கண் பிரதிபலிப்பு மையம்"
+msgstr "Right Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:882
 msgid "Wet Material"
-msgstr "ஈர மெட்டீரியல்"
+msgstr "Wet Material"
 
 #: res/xrc/ShapeProperties.xrc:898
 msgid "Subsurface Rolloff"
@@ -7346,43 +7346,43 @@ msgstr "Subsurface Rolloff"
 
 #: res/xrc/ShapeProperties.xrc:915
 msgid "Rimlight Power"
-msgstr "Rimlight சக்தி"
+msgstr "Rimlight Power"
 
 #: res/xrc/ShapeProperties.xrc:932
 msgid "Backlight Power"
-msgstr "Backlight சக்தி"
+msgstr "Backlight Power"
 
 #: res/xrc/ShapeProperties.xrc:949
 msgid "Grayscale To Palette"
-msgstr "Grayscale இலிருந்து Palette"
+msgstr "Grayscale To Palette"
 
 #: res/xrc/ShapeProperties.xrc:966
 msgid "Fresnel Power"
-msgstr "Fresnel சக்தி"
+msgstr "Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:983
 msgid "Wetness Spec Scale"
-msgstr "ஈரம் Spec அளவு"
+msgstr "Wetness Spec Scale"
 
 #: res/xrc/ShapeProperties.xrc:1000
 msgid "Wetness Spec Power"
-msgstr "ஈரம் Spec சக்தி"
+msgstr "Wetness Spec Power"
 
 #: res/xrc/ShapeProperties.xrc:1017
 msgid "Wetness Min Var"
-msgstr "ஈரம் Min Var"
+msgstr "Wetness Min Var"
 
 #: res/xrc/ShapeProperties.xrc:1034
 msgid "Wetness Env Map Scale"
-msgstr "ஈரம் Env Map அளவு"
+msgstr "Wetness Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:1051
 msgid "Wetness Fresnel Power"
-msgstr "ஈரம் Fresnel சக்தி"
+msgstr "Wetness Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:1068
 msgid "Wetness Metalness"
-msgstr "ஈரம் Metalness"
+msgstr "Wetness Metalness"
 
 #: res/xrc/ShapeProperties.xrc:1089
 msgid "Transparency"
@@ -7390,23 +7390,23 @@ msgstr "ஒளிபுகும்தன்மை"
 
 #: res/xrc/ShapeProperties.xrc:1116
 msgid "Threshold"
-msgstr "வரம்புமதிப்பு"
+msgstr "Threshold"
 
 #: res/xrc/ShapeProperties.xrc:1156
 msgid "Vertex Alpha"
-msgstr "வெர்டெக்ஸ் ஆல்ஃபா"
+msgstr "Vertex Alpha"
 
 #: res/xrc/ShapeProperties.xrc:1174
 msgid "Alpha Test"
-msgstr "ஆல்ஃபா சோதனை"
+msgstr "Alpha Test"
 
 #: res/xrc/ShapeProperties.xrc:1192
 msgid "Alpha Blend"
-msgstr "ஆல்ஃபா கலப்பு"
+msgstr "Alpha Blend"
 
 #: res/xrc/ShapeProperties.xrc:1225
 msgid "Src Blend"
-msgstr "மூலக் கலப்பு"
+msgstr "Src Blend"
 
 #: res/xrc/ShapeProperties.xrc:1236 res/xrc/ShapeProperties.xrc:1266
 msgid "ONE"
@@ -7454,11 +7454,11 @@ msgstr "SRC_ALPHA_SAT"
 
 #: res/xrc/ShapeProperties.xrc:1255
 msgid "Dest Blend"
-msgstr "இலக்குக் கலப்பு"
+msgstr "Dest Blend"
 
 #: res/xrc/ShapeProperties.xrc:1285
 msgid "Test Function"
-msgstr "சோதனைச் செயல்பாடு"
+msgstr "Test Function"
 
 #: res/xrc/ShapeProperties.xrc:1296
 msgid "ALWAYS"
@@ -7494,7 +7494,7 @@ msgstr "NEVER"
 
 #: res/xrc/ShapeProperties.xrc:1312
 msgid "No Sorter"
-msgstr "வரிசைப்படுத்தி இல்லை"
+msgstr "No Sorter"
 
 #: res/xrc/ShapeProperties.xrc:1363
 msgid "Copy from shape..."

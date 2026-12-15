@@ -7379,35 +7379,35 @@ msgstr "Σκληρή"
 
 #: res/xrc/ShapeProperties.xrc:125
 msgid "Specular Color"
-msgstr "Κατοπτρικό χρώμα"
+msgstr "Specular Color"
 
 #: res/xrc/ShapeProperties.xrc:143
 msgid "Specular Strength"
-msgstr "Κατοπτρική ισχύς"
+msgstr "Specular Strength"
 
 #: res/xrc/ShapeProperties.xrc:162
 msgid "Specular Power"
-msgstr "Κατοπτρική δύναμη"
+msgstr "Specular Power"
 
 #: res/xrc/ShapeProperties.xrc:202
 msgid "Emissive Color"
-msgstr "Χρώμα εκπομπής"
+msgstr "Emissive Color"
 
 #: res/xrc/ShapeProperties.xrc:220
 msgid "Emissive Multiple"
-msgstr "Πολλαπλασιαστής εκπομπής"
+msgstr "Emissive Multiple"
 
 #: res/xrc/ShapeProperties.xrc:239
 msgid "Alpha"
-msgstr "Άλφα"
+msgstr "Alpha"
 
 #: res/xrc/ShapeProperties.xrc:258
 msgid "Vertex Colors"
-msgstr "Χρώματα κορυφών"
+msgstr "Vertex Colors"
 
 #: res/xrc/ShapeProperties.xrc:275
 msgid "Double Sided"
-msgstr "Διπλής όψης"
+msgstr "Double Sided"
 
 #: res/xrc/ShapeProperties.xrc:321
 msgid "Textures..."
@@ -7415,27 +7415,27 @@ msgstr "Υφές..."
 
 #: res/xrc/ShapeProperties.xrc:332
 msgid "Shader Flags"
-msgstr "Σημαίες shader"
+msgstr "Shader Flags"
 
 #: res/xrc/ShapeProperties.xrc:343
 msgid "Shader Flags 1"
-msgstr "Σημαίες shader 1"
+msgstr "Shader Flags 1"
 
 #: res/xrc/ShapeProperties.xrc:362
 msgid "Shader Flags 2"
-msgstr "Σημαίες shader 2"
+msgstr "Shader Flags 2"
 
 #: res/xrc/ShapeProperties.xrc:399
 msgid "UV Offset"
-msgstr "Μετατόπιση UV"
+msgstr "UV Offset"
 
 #: res/xrc/ShapeProperties.xrc:433
 msgid "UV Scale"
-msgstr "Κλίμακα UV"
+msgstr "UV Scale"
 
 #: res/xrc/ShapeProperties.xrc:467
 msgid "Texture Clamp Mode"
-msgstr "Λειτουργία συγκράτησης υφής"
+msgstr "Texture Clamp Mode"
 
 #: res/xrc/ShapeProperties.xrc:477
 msgid "Clamp S Clamp T"
@@ -7455,119 +7455,119 @@ msgstr "Wrap S Wrap T"
 
 #: res/xrc/ShapeProperties.xrc:489
 msgid "Env Map Scale"
-msgstr "Κλίμακα χάρτη περιβάλλοντος"
+msgstr "Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:506
 msgid "Refraction Strength"
-msgstr "Ισχύς διάθλασης"
+msgstr "Refraction Strength"
 
 #: res/xrc/ShapeProperties.xrc:523
 msgid "Refr. Fire Period"
-msgstr "Περίοδος Fire διάθλ."
+msgstr "Refr. Fire Period"
 
 #: res/xrc/ShapeProperties.xrc:540
 msgid "Parallax Max Passes"
-msgstr "Μέγ. περάσματα parallax"
+msgstr "Parallax Max Passes"
 
 #: res/xrc/ShapeProperties.xrc:557
 msgid "Parallax Scale"
-msgstr "Κλίμακα parallax"
+msgstr "Parallax Scale"
 
 #: res/xrc/ShapeProperties.xrc:574
 msgid "Lighting Effect 1"
-msgstr "Εφέ φωτισμού 1"
+msgstr "Lighting Effect 1"
 
 #: res/xrc/ShapeProperties.xrc:591
 msgid "Lighting Effect 2"
-msgstr "Εφέ φωτισμού 2"
+msgstr "Lighting Effect 2"
 
 #: res/xrc/ShapeProperties.xrc:608
 msgid "Skin Tint Color"
-msgstr "Απόχρωση δέρματος"
+msgstr "Skin Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:625
 msgid "Hair Tint Color"
-msgstr "Απόχρωση μαλλιών"
+msgstr "Hair Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:642
 msgid "Inner Layer Thickness"
-msgstr "Πάχος εσωτερικού στρώματος"
+msgstr "Inner Layer Thickness"
 
 #: res/xrc/ShapeProperties.xrc:659
 msgid "Parallax Refr. Scale"
-msgstr "Κλίμακα διάθλ. parallax"
+msgstr "Parallax Refr. Scale"
 
 #: res/xrc/ShapeProperties.xrc:676
 msgid "Inner Layer Tex Scale"
-msgstr "Κλίμακα υφής εσωτ. στρώματος"
+msgstr "Inner Layer Tex Scale"
 
 #: res/xrc/ShapeProperties.xrc:710
 msgid "Parallax Envmap Str."
-msgstr "Ισχύς χάρτη περιβ. parallax"
+msgstr "Parallax Envmap Str."
 
 #: res/xrc/ShapeProperties.xrc:727
 msgid "Sparkle Parameters"
-msgstr "Παράμετροι λάμψης"
+msgstr "Sparkle Parameters"
 
 #: res/xrc/ShapeProperties.xrc:779
 msgid "Eye Cubemap Scale"
-msgstr "Κλίμακα cubemap ματιών"
+msgstr "Eye Cubemap Scale"
 
 #: res/xrc/ShapeProperties.xrc:796
 msgid "Left Eye Refl. Center"
-msgstr "Κέντρο αντανάκλ. αριστερού ματιού"
+msgstr "Left Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:839
 msgid "Right Eye Refl. Center"
-msgstr "Κέντρο αντανάκλ. δεξιού ματιού"
+msgstr "Right Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:882
 msgid "Wet Material"
-msgstr "Υγρό υλικό"
+msgstr "Wet Material"
 
 #: res/xrc/ShapeProperties.xrc:898
 msgid "Subsurface Rolloff"
-msgstr "Εξασθένιση υποεπιφάνειας"
+msgstr "Subsurface Rolloff"
 
 #: res/xrc/ShapeProperties.xrc:915
 msgid "Rimlight Power"
-msgstr "Ισχύς φωτισμού περιγράμματος"
+msgstr "Rimlight Power"
 
 #: res/xrc/ShapeProperties.xrc:932
 msgid "Backlight Power"
-msgstr "Ισχύς οπίσθιου φωτισμού"
+msgstr "Backlight Power"
 
 #: res/xrc/ShapeProperties.xrc:949
 msgid "Grayscale To Palette"
-msgstr "Κλίμακα γκρι σε παλέτα"
+msgstr "Grayscale To Palette"
 
 #: res/xrc/ShapeProperties.xrc:966
 msgid "Fresnel Power"
-msgstr "Ισχύς Fresnel"
+msgstr "Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:983
 msgid "Wetness Spec Scale"
-msgstr "Κλίμακα κατοπτρ. υγρασίας"
+msgstr "Wetness Spec Scale"
 
 #: res/xrc/ShapeProperties.xrc:1000
 msgid "Wetness Spec Power"
-msgstr "Ισχύς κατοπτρ. υγρασίας"
+msgstr "Wetness Spec Power"
 
 #: res/xrc/ShapeProperties.xrc:1017
 msgid "Wetness Min Var"
-msgstr "Ελάχ. διακύμανση υγρασίας"
+msgstr "Wetness Min Var"
 
 #: res/xrc/ShapeProperties.xrc:1034
 msgid "Wetness Env Map Scale"
-msgstr "Κλίμακα χάρτη περιβ. υγρασίας"
+msgstr "Wetness Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:1051
 msgid "Wetness Fresnel Power"
-msgstr "Ισχύς Fresnel υγρασίας"
+msgstr "Wetness Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:1068
 msgid "Wetness Metalness"
-msgstr "Μεταλλικότητα υγρασίας"
+msgstr "Wetness Metalness"
 
 #: res/xrc/ShapeProperties.xrc:1089
 msgid "Transparency"
@@ -7575,23 +7575,23 @@ msgstr "Διαφάνεια"
 
 #: res/xrc/ShapeProperties.xrc:1116
 msgid "Threshold"
-msgstr "Κατώφλι"
+msgstr "Threshold"
 
 #: res/xrc/ShapeProperties.xrc:1156
 msgid "Vertex Alpha"
-msgstr "Άλφα κορυφών"
+msgstr "Vertex Alpha"
 
 #: res/xrc/ShapeProperties.xrc:1174
 msgid "Alpha Test"
-msgstr "Έλεγχος άλφα"
+msgstr "Alpha Test"
 
 #: res/xrc/ShapeProperties.xrc:1192
 msgid "Alpha Blend"
-msgstr "Ανάμειξη άλφα"
+msgstr "Alpha Blend"
 
 #: res/xrc/ShapeProperties.xrc:1225
 msgid "Src Blend"
-msgstr "Ανάμειξη πηγής"
+msgstr "Src Blend"
 
 #: res/xrc/ShapeProperties.xrc:1236 res/xrc/ShapeProperties.xrc:1266
 msgid "ONE"
@@ -7639,11 +7639,11 @@ msgstr "SRC_ALPHA_SAT"
 
 #: res/xrc/ShapeProperties.xrc:1255
 msgid "Dest Blend"
-msgstr "Ανάμειξη προορισμού"
+msgstr "Dest Blend"
 
 #: res/xrc/ShapeProperties.xrc:1285
 msgid "Test Function"
-msgstr "Συνάρτηση ελέγχου"
+msgstr "Test Function"
 
 #: res/xrc/ShapeProperties.xrc:1296
 msgid "ALWAYS"
@@ -7679,7 +7679,7 @@ msgstr "NEVER"
 
 #: res/xrc/ShapeProperties.xrc:1312
 msgid "No Sorter"
-msgstr "Χωρίς ταξινόμηση"
+msgstr "No Sorter"
 
 #: res/xrc/ShapeProperties.xrc:1363
 msgid "Copy from shape..."

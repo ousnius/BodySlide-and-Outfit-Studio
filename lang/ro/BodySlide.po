@@ -7289,35 +7289,35 @@ msgstr "Dură"
 
 #: res/xrc/ShapeProperties.xrc:125
 msgid "Specular Color"
-msgstr "Culoare speculară"
+msgstr "Specular Color"
 
 #: res/xrc/ShapeProperties.xrc:143
 msgid "Specular Strength"
-msgstr "Intensitate speculară"
+msgstr "Specular Strength"
 
 #: res/xrc/ShapeProperties.xrc:162
 msgid "Specular Power"
-msgstr "Putere speculară"
+msgstr "Specular Power"
 
 #: res/xrc/ShapeProperties.xrc:202
 msgid "Emissive Color"
-msgstr "Culoare emisivă"
+msgstr "Emissive Color"
 
 #: res/xrc/ShapeProperties.xrc:220
 msgid "Emissive Multiple"
-msgstr "Multiplicator emisiv"
+msgstr "Emissive Multiple"
 
 #: res/xrc/ShapeProperties.xrc:239
 msgid "Alpha"
-msgstr "Alfa"
+msgstr "Alpha"
 
 #: res/xrc/ShapeProperties.xrc:258
 msgid "Vertex Colors"
-msgstr "Culorile vârfurilor"
+msgstr "Vertex Colors"
 
 #: res/xrc/ShapeProperties.xrc:275
 msgid "Double Sided"
-msgstr "Față dublă"
+msgstr "Double Sided"
 
 #: res/xrc/ShapeProperties.xrc:321
 msgid "Textures..."
@@ -7325,27 +7325,27 @@ msgstr "Texturi..."
 
 #: res/xrc/ShapeProperties.xrc:332
 msgid "Shader Flags"
-msgstr "Indicatori shader"
+msgstr "Shader Flags"
 
 #: res/xrc/ShapeProperties.xrc:343
 msgid "Shader Flags 1"
-msgstr "Indicatori shader 1"
+msgstr "Shader Flags 1"
 
 #: res/xrc/ShapeProperties.xrc:362
 msgid "Shader Flags 2"
-msgstr "Indicatori shader 2"
+msgstr "Shader Flags 2"
 
 #: res/xrc/ShapeProperties.xrc:399
 msgid "UV Offset"
-msgstr "Decalaj UV"
+msgstr "UV Offset"
 
 #: res/xrc/ShapeProperties.xrc:433
 msgid "UV Scale"
-msgstr "Scalare UV"
+msgstr "UV Scale"
 
 #: res/xrc/ShapeProperties.xrc:467
 msgid "Texture Clamp Mode"
-msgstr "Mod de limitare a texturii"
+msgstr "Texture Clamp Mode"
 
 #: res/xrc/ShapeProperties.xrc:477
 msgid "Clamp S Clamp T"
@@ -7365,119 +7365,119 @@ msgstr "Wrap S Wrap T"
 
 #: res/xrc/ShapeProperties.xrc:489
 msgid "Env Map Scale"
-msgstr "Scală hartă de mediu"
+msgstr "Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:506
 msgid "Refraction Strength"
-msgstr "Intensitate refracție"
+msgstr "Refraction Strength"
 
 #: res/xrc/ShapeProperties.xrc:523
 msgid "Refr. Fire Period"
-msgstr "Perioadă foc refr."
+msgstr "Refr. Fire Period"
 
 #: res/xrc/ShapeProperties.xrc:540
 msgid "Parallax Max Passes"
-msgstr "Treceri max. parallax"
+msgstr "Parallax Max Passes"
 
 #: res/xrc/ShapeProperties.xrc:557
 msgid "Parallax Scale"
-msgstr "Scală parallax"
+msgstr "Parallax Scale"
 
 #: res/xrc/ShapeProperties.xrc:574
 msgid "Lighting Effect 1"
-msgstr "Efect de iluminare 1"
+msgstr "Lighting Effect 1"
 
 #: res/xrc/ShapeProperties.xrc:591
 msgid "Lighting Effect 2"
-msgstr "Efect de iluminare 2"
+msgstr "Lighting Effect 2"
 
 #: res/xrc/ShapeProperties.xrc:608
 msgid "Skin Tint Color"
-msgstr "Culoare nuanță piele"
+msgstr "Skin Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:625
 msgid "Hair Tint Color"
-msgstr "Culoare nuanță păr"
+msgstr "Hair Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:642
 msgid "Inner Layer Thickness"
-msgstr "Grosime strat interior"
+msgstr "Inner Layer Thickness"
 
 #: res/xrc/ShapeProperties.xrc:659
 msgid "Parallax Refr. Scale"
-msgstr "Scală refr. parallax"
+msgstr "Parallax Refr. Scale"
 
 #: res/xrc/ShapeProperties.xrc:676
 msgid "Inner Layer Tex Scale"
-msgstr "Scală text. strat interior"
+msgstr "Inner Layer Tex Scale"
 
 #: res/xrc/ShapeProperties.xrc:710
 msgid "Parallax Envmap Str."
-msgstr "Int. hartă mediu parallax"
+msgstr "Parallax Envmap Str."
 
 #: res/xrc/ShapeProperties.xrc:727
 msgid "Sparkle Parameters"
-msgstr "Parametri sclipire"
+msgstr "Sparkle Parameters"
 
 #: res/xrc/ShapeProperties.xrc:779
 msgid "Eye Cubemap Scale"
-msgstr "Scală cubemap ochi"
+msgstr "Eye Cubemap Scale"
 
 #: res/xrc/ShapeProperties.xrc:796
 msgid "Left Eye Refl. Center"
-msgstr "Centru refl. ochi stâng"
+msgstr "Left Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:839
 msgid "Right Eye Refl. Center"
-msgstr "Centru refl. ochi drept"
+msgstr "Right Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:882
 msgid "Wet Material"
-msgstr "Material umed"
+msgstr "Wet Material"
 
 #: res/xrc/ShapeProperties.xrc:898
 msgid "Subsurface Rolloff"
-msgstr "Atenuare subsuprafață"
+msgstr "Subsurface Rolloff"
 
 #: res/xrc/ShapeProperties.xrc:915
 msgid "Rimlight Power"
-msgstr "Putere lumină de contur"
+msgstr "Rimlight Power"
 
 #: res/xrc/ShapeProperties.xrc:932
 msgid "Backlight Power"
-msgstr "Putere contralumină"
+msgstr "Backlight Power"
 
 #: res/xrc/ShapeProperties.xrc:949
 msgid "Grayscale To Palette"
-msgstr "Tonuri de gri în paletă"
+msgstr "Grayscale To Palette"
 
 #: res/xrc/ShapeProperties.xrc:966
 msgid "Fresnel Power"
-msgstr "Putere Fresnel"
+msgstr "Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:983
 msgid "Wetness Spec Scale"
-msgstr "Scală specular umezeală"
+msgstr "Wetness Spec Scale"
 
 #: res/xrc/ShapeProperties.xrc:1000
 msgid "Wetness Spec Power"
-msgstr "Putere specular umezeală"
+msgstr "Wetness Spec Power"
 
 #: res/xrc/ShapeProperties.xrc:1017
 msgid "Wetness Min Var"
-msgstr "Var. min. umezeală"
+msgstr "Wetness Min Var"
 
 #: res/xrc/ShapeProperties.xrc:1034
 msgid "Wetness Env Map Scale"
-msgstr "Scală hartă mediu umezeală"
+msgstr "Wetness Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:1051
 msgid "Wetness Fresnel Power"
-msgstr "Putere Fresnel umezeală"
+msgstr "Wetness Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:1068
 msgid "Wetness Metalness"
-msgstr "Metalicitate umezeală"
+msgstr "Wetness Metalness"
 
 #: res/xrc/ShapeProperties.xrc:1089
 msgid "Transparency"
@@ -7485,23 +7485,23 @@ msgstr "Transparență"
 
 #: res/xrc/ShapeProperties.xrc:1116
 msgid "Threshold"
-msgstr "Prag"
+msgstr "Threshold"
 
 #: res/xrc/ShapeProperties.xrc:1156
 msgid "Vertex Alpha"
-msgstr "Alfa vârfuri"
+msgstr "Vertex Alpha"
 
 #: res/xrc/ShapeProperties.xrc:1174
 msgid "Alpha Test"
-msgstr "Test alfa"
+msgstr "Alpha Test"
 
 #: res/xrc/ShapeProperties.xrc:1192
 msgid "Alpha Blend"
-msgstr "Amestec alfa"
+msgstr "Alpha Blend"
 
 #: res/xrc/ShapeProperties.xrc:1225
 msgid "Src Blend"
-msgstr "Amestec sursă"
+msgstr "Src Blend"
 
 #: res/xrc/ShapeProperties.xrc:1236 res/xrc/ShapeProperties.xrc:1266
 msgid "ONE"
@@ -7549,11 +7549,11 @@ msgstr "SRC_ALPHA_SAT"
 
 #: res/xrc/ShapeProperties.xrc:1255
 msgid "Dest Blend"
-msgstr "Amestec destinație"
+msgstr "Dest Blend"
 
 #: res/xrc/ShapeProperties.xrc:1285
 msgid "Test Function"
-msgstr "Funcție de test"
+msgstr "Test Function"
 
 #: res/xrc/ShapeProperties.xrc:1296
 msgid "ALWAYS"
@@ -7589,7 +7589,7 @@ msgstr "NEVER"
 
 #: res/xrc/ShapeProperties.xrc:1312
 msgid "No Sorter"
-msgstr "Fără sortare"
+msgstr "No Sorter"
 
 #: res/xrc/ShapeProperties.xrc:1363
 msgid "Copy from shape..."

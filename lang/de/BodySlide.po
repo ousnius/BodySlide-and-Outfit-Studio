@@ -803,7 +803,7 @@ msgstr "Bone-Weighting kopieren"
 
 #: res/xrc/Automation.xrc:362 res/xrc/Automation.xrc:2724
 msgid "Proximity Radius:"
-msgstr "Nähe-Radius:"
+msgstr "Suchradius:"
 
 #: res/xrc/Automation.xrc:376 res/xrc/Automation.xrc:2738
 msgid "Max Results:"
@@ -2643,7 +2643,7 @@ msgstr ""
 
 #: res/xrc/Automation.xrc:3753
 msgid "Separate Vertices"
-msgstr "Vertices aufteilen"
+msgstr "Vertices abtrennen"
 
 #: res/xrc/Automation.xrc:3767
 msgid "New Shape Name:"
@@ -2924,7 +2924,7 @@ msgstr ""
 
 #: res/xrc/Automation.xrc:4335
 msgid "Mask Asymmetric"
-msgstr "Asymmetrische maskieren"
+msgstr "Nach Asymmetrie maskieren"
 
 #: res/xrc/Automation.xrc:4356
 msgid "Asymmetric triangles"
@@ -4932,7 +4932,7 @@ msgid ""
 "Turn the preset off, setting the sliders to zero. Ctrl+P switches between "
 "the preset and off."
 msgstr ""
-"Schaltet das Preset aus und setzt die Slider auf null. Ctrl+P wechselt "
+"Schaltet das Preset aus und setzt die Slider auf null. STRG+P wechselt "
 "zwischen Preset und Aus."
 
 #: res/xrc/OutfitStudio.xrc:1312
@@ -5584,7 +5584,7 @@ msgstr ""
 
 #: res/xrc/OutfitStudio.xrc:2532 res/xrc/OutfitStudio.xrc:3053
 msgid "Separate Vertices...\tCtrl+Shift+X"
-msgstr "Vertices aufteilen...\tCtrl+Shift+X"
+msgstr "Vertices abtrennen...\tCtrl+Shift+X"
 
 #: res/xrc/OutfitStudio.xrc:2533 res/xrc/OutfitStudio.xrc:3054
 msgid "Separate the current shape into two by using the mask."
@@ -7333,23 +7333,23 @@ msgstr "Hart"
 
 #: res/xrc/ShapeProperties.xrc:125
 msgid "Specular Color"
-msgstr "Specular-Farbe"
+msgstr "Specular Color"
 
 #: res/xrc/ShapeProperties.xrc:143
 msgid "Specular Strength"
-msgstr "Specular-Stärke"
+msgstr "Specular Strength"
 
 #: res/xrc/ShapeProperties.xrc:162
 msgid "Specular Power"
-msgstr "Specular-Power"
+msgstr "Specular Power"
 
 #: res/xrc/ShapeProperties.xrc:202
 msgid "Emissive Color"
-msgstr "Emissive-Farbe"
+msgstr "Emissive Color"
 
 #: res/xrc/ShapeProperties.xrc:220
 msgid "Emissive Multiple"
-msgstr "Emissive-Multiplikator"
+msgstr "Emissive Multiple"
 
 #: res/xrc/ShapeProperties.xrc:239
 msgid "Alpha"
@@ -7357,11 +7357,11 @@ msgstr "Alpha"
 
 #: res/xrc/ShapeProperties.xrc:258
 msgid "Vertex Colors"
-msgstr "Vertex-Farben"
+msgstr "Vertex Colors"
 
 #: res/xrc/ShapeProperties.xrc:275
 msgid "Double Sided"
-msgstr "Zweiseitig"
+msgstr "Double Sided"
 
 #: res/xrc/ShapeProperties.xrc:321
 msgid "Textures..."
@@ -7369,27 +7369,27 @@ msgstr "Texturen..."
 
 #: res/xrc/ShapeProperties.xrc:332
 msgid "Shader Flags"
-msgstr "Shader-Flags"
+msgstr "Shader Flags"
 
 #: res/xrc/ShapeProperties.xrc:343
 msgid "Shader Flags 1"
-msgstr "Shader-Flags 1"
+msgstr "Shader Flags 1"
 
 #: res/xrc/ShapeProperties.xrc:362
 msgid "Shader Flags 2"
-msgstr "Shader-Flags 2"
+msgstr "Shader Flags 2"
 
 #: res/xrc/ShapeProperties.xrc:399
 msgid "UV Offset"
-msgstr "UV-Offset"
+msgstr "UV Offset"
 
 #: res/xrc/ShapeProperties.xrc:433
 msgid "UV Scale"
-msgstr "UV-Skalierung"
+msgstr "UV Scale"
 
 #: res/xrc/ShapeProperties.xrc:467
 msgid "Texture Clamp Mode"
-msgstr "Textur-Clamp-Modus"
+msgstr "Texture Clamp Mode"
 
 #: res/xrc/ShapeProperties.xrc:477
 msgid "Clamp S Clamp T"
@@ -7409,119 +7409,119 @@ msgstr "Wrap S Wrap T"
 
 #: res/xrc/ShapeProperties.xrc:489
 msgid "Env Map Scale"
-msgstr "Env-Map-Skalierung"
+msgstr "Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:506
 msgid "Refraction Strength"
-msgstr "Refraktionsstärke"
+msgstr "Refraction Strength"
 
 #: res/xrc/ShapeProperties.xrc:523
 msgid "Refr. Fire Period"
-msgstr "Refr.-Fire-Periode"
+msgstr "Refr. Fire Period"
 
 #: res/xrc/ShapeProperties.xrc:540
 msgid "Parallax Max Passes"
-msgstr "Max. Parallax-Durchläufe"
+msgstr "Parallax Max Passes"
 
 #: res/xrc/ShapeProperties.xrc:557
 msgid "Parallax Scale"
-msgstr "Parallax-Skalierung"
+msgstr "Parallax Scale"
 
 #: res/xrc/ShapeProperties.xrc:574
 msgid "Lighting Effect 1"
-msgstr "Beleuchtungseffekt 1"
+msgstr "Lighting Effect 1"
 
 #: res/xrc/ShapeProperties.xrc:591
 msgid "Lighting Effect 2"
-msgstr "Beleuchtungseffekt 2"
+msgstr "Lighting Effect 2"
 
 #: res/xrc/ShapeProperties.xrc:608
 msgid "Skin Tint Color"
-msgstr "Hautfarbe"
+msgstr "Skin Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:625
 msgid "Hair Tint Color"
-msgstr "Haarfarbe"
+msgstr "Hair Tint Color"
 
 #: res/xrc/ShapeProperties.xrc:642
 msgid "Inner Layer Thickness"
-msgstr "Dicke innere Schicht"
+msgstr "Inner Layer Thickness"
 
 #: res/xrc/ShapeProperties.xrc:659
 msgid "Parallax Refr. Scale"
-msgstr "Parallax-Refr.-Skalierung"
+msgstr "Parallax Refr. Scale"
 
 #: res/xrc/ShapeProperties.xrc:676
 msgid "Inner Layer Tex Scale"
-msgstr "Tex.-Skalierung innere Schicht"
+msgstr "Inner Layer Tex Scale"
 
 #: res/xrc/ShapeProperties.xrc:710
 msgid "Parallax Envmap Str."
-msgstr "Parallax-Envmap-Stärke"
+msgstr "Parallax Envmap Str."
 
 #: res/xrc/ShapeProperties.xrc:727
 msgid "Sparkle Parameters"
-msgstr "Glitzer-Parameter"
+msgstr "Sparkle Parameters"
 
 #: res/xrc/ShapeProperties.xrc:779
 msgid "Eye Cubemap Scale"
-msgstr "Augen-Cubemap-Skalierung"
+msgstr "Eye Cubemap Scale"
 
 #: res/xrc/ShapeProperties.xrc:796
 msgid "Left Eye Refl. Center"
-msgstr "Refl.-Zentrum linkes Auge"
+msgstr "Left Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:839
 msgid "Right Eye Refl. Center"
-msgstr "Refl.-Zentrum rechtes Auge"
+msgstr "Right Eye Refl. Center"
 
 #: res/xrc/ShapeProperties.xrc:882
 msgid "Wet Material"
-msgstr "Nass-Material"
+msgstr "Wet Material"
 
 #: res/xrc/ShapeProperties.xrc:898
 msgid "Subsurface Rolloff"
-msgstr "Subsurface-Rolloff"
+msgstr "Subsurface Rolloff"
 
 #: res/xrc/ShapeProperties.xrc:915
 msgid "Rimlight Power"
-msgstr "Rimlight-Power"
+msgstr "Rimlight Power"
 
 #: res/xrc/ShapeProperties.xrc:932
 msgid "Backlight Power"
-msgstr "Backlight-Power"
+msgstr "Backlight Power"
 
 #: res/xrc/ShapeProperties.xrc:949
 msgid "Grayscale To Palette"
-msgstr "Graustufen zu Palette"
+msgstr "Grayscale To Palette"
 
 #: res/xrc/ShapeProperties.xrc:966
 msgid "Fresnel Power"
-msgstr "Fresnel-Power"
+msgstr "Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:983
 msgid "Wetness Spec Scale"
-msgstr "Nässe-Spec-Skalierung"
+msgstr "Wetness Spec Scale"
 
 #: res/xrc/ShapeProperties.xrc:1000
 msgid "Wetness Spec Power"
-msgstr "Nässe-Spec-Power"
+msgstr "Wetness Spec Power"
 
 #: res/xrc/ShapeProperties.xrc:1017
 msgid "Wetness Min Var"
-msgstr "Nässe-Min.-Var."
+msgstr "Wetness Min Var"
 
 #: res/xrc/ShapeProperties.xrc:1034
 msgid "Wetness Env Map Scale"
-msgstr "Nässe-Env-Map-Skalierung"
+msgstr "Wetness Env Map Scale"
 
 #: res/xrc/ShapeProperties.xrc:1051
 msgid "Wetness Fresnel Power"
-msgstr "Nässe-Fresnel-Power"
+msgstr "Wetness Fresnel Power"
 
 #: res/xrc/ShapeProperties.xrc:1068
 msgid "Wetness Metalness"
-msgstr "Nässe-Metalness"
+msgstr "Wetness Metalness"
 
 #: res/xrc/ShapeProperties.xrc:1089
 msgid "Transparency"
@@ -7529,23 +7529,23 @@ msgstr "Transparenz"
 
 #: res/xrc/ShapeProperties.xrc:1116
 msgid "Threshold"
-msgstr "Grenzwert"
+msgstr "Threshold"
 
 #: res/xrc/ShapeProperties.xrc:1156
 msgid "Vertex Alpha"
-msgstr "Vertex-Alpha"
+msgstr "Vertex Alpha"
 
 #: res/xrc/ShapeProperties.xrc:1174
 msgid "Alpha Test"
-msgstr "Alpha-Test"
+msgstr "Alpha Test"
 
 #: res/xrc/ShapeProperties.xrc:1192
 msgid "Alpha Blend"
-msgstr "Alpha-Blend"
+msgstr "Alpha Blend"
 
 #: res/xrc/ShapeProperties.xrc:1225
 msgid "Src Blend"
-msgstr "Quell-Blend"
+msgstr "Src Blend"
 
 #: res/xrc/ShapeProperties.xrc:1236 res/xrc/ShapeProperties.xrc:1266
 msgid "ONE"
@@ -7593,11 +7593,11 @@ msgstr "SRC_ALPHA_SAT"
 
 #: res/xrc/ShapeProperties.xrc:1255
 msgid "Dest Blend"
-msgstr "Ziel-Blend"
+msgstr "Dest Blend"
 
 #: res/xrc/ShapeProperties.xrc:1285
 msgid "Test Function"
-msgstr "Testfunktion"
+msgstr "Test Function"
 
 #: res/xrc/ShapeProperties.xrc:1296
 msgid "ALWAYS"
@@ -7633,7 +7633,7 @@ msgstr "NEVER"
 
 #: res/xrc/ShapeProperties.xrc:1312
 msgid "No Sorter"
-msgstr "Kein Sorter"
+msgstr "No Sorter"
 
 #: res/xrc/ShapeProperties.xrc:1363
 msgid "Copy from shape..."
@@ -8233,12 +8233,12 @@ msgstr "Geänderte Slider:"
 #: src/bodyslide/BodySlideAppBuildRecords.cpp:82
 #, c-format
 msgid "low %s"
-msgstr "unten %s"
+msgstr "niedrig %s"
 
 #: src/bodyslide/BodySlideAppBuildRecords.cpp:84
 #, c-format
 msgid "high %s"
-msgstr "oben %s"
+msgstr "hoch %s"
 
 #: src/bodyslide/BodySlideAppBuildRecords.cpp:89
 #: src/bodyslide/BodySlideAppBuildRecords.cpp:100
@@ -8823,7 +8823,7 @@ msgstr "Modelle: Transformationen zurücksetzen"
 
 #: src/components/Automation.cpp:440
 msgid "Shapes: Separate Vertices"
-msgstr "Modelle: Vertices aufteilen"
+msgstr "Modelle: Vertices abtrennen"
 
 #: src/components/Automation.cpp:447
 msgid "Shapes: Symmetrize Vertices"
@@ -8919,7 +8919,7 @@ msgstr "Masken: Maske laden"
 
 #: src/components/Automation.cpp:603
 msgid "Masks: Mask Asymmetric"
-msgstr "Masken: Asymmetrische maskieren"
+msgstr "Masken: Nach Asymmetrie maskieren"
 
 #: src/components/Automation.cpp:612
 msgid "Masks: Mask Box"
@@ -9994,7 +9994,7 @@ msgstr ""
 
 #: src/outfitstudio/FrameShapeOps.cpp:549
 msgid "Separate Vertices..."
-msgstr "Vertices aufteilen..."
+msgstr "Vertices abtrennen..."
 
 #: src/outfitstudio/FrameShapeOps.cpp:600
 msgid "No errors found!"
@@ -10117,7 +10117,7 @@ msgid ""
 "sliders instead."
 msgstr ""
 "Modelle können im Slider-Bearbeitungsmodus nicht gelöscht werden.  Verwenden "
-"Sie stattdessen CTRL+Delete, um Slider zu löschen."
+"Sie stattdessen STRG+Entf, um Slider zu löschen."
 
 #: src/outfitstudio/FrameShapeOps.cpp:870
 msgid "Are you sure you wish to delete the selected shapes?"
@@ -10190,7 +10190,7 @@ msgstr "Vorschau des Presets."
 msgid ""
 "Select a preset above the sliders first to turn it on or off with Ctrl+P."
 msgstr ""
-"Wählen Sie zuerst ein Preset über den Slidern aus, um es mit Ctrl+P ein- "
+"Wählen Sie zuerst ein Preset über den Slidern aus, um es mit STRG+P ein- "
 "oder auszuschalten."
 
 #: src/outfitstudio/FrameSliderFiles.cpp:256
@@ -12095,7 +12095,7 @@ msgid ""
 "following shapes:\n"
 "\""
 msgstr ""
-"Benutzerdefinierter Bone \"%s\" hatte inkonsistente NIF-Node- und -Skin-"
+"Benutzerdefinierter Bone \"%s\" hatte inkonsistente NIF-Node- und Skin-"
 "Transformationen für folgende Modelle:\n"
 "\""
 
