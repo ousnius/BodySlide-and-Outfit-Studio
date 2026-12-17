@@ -963,13 +963,25 @@ int BodySlideApp::BuildListBodies(
 	if (conformAddOnSliders)
 		EnsurePreviewSkeleton();
 
+	// Progress of the build threads, shown by the main thread
+	int pendingProgValue = -1;
+	wxString pendingProgMsg;
+
 	auto buildOutfit = [&](const std::string& outfit) {
 		int processedCount = ++count;
 		wxString progMsg = wxString::Format(_("Processing '%s' (%d of %d)..."), wxString::FromUTF8(outfit), processedCount, (int)outfitList.size());
 		{
 			std::lock_guard<std::mutex> lock(batchBuildMutex);
-			progWnd.Update((int)(processedCount * progstep) - 1, progMsg);
-			progWnd.Fit();
+			// Only the main thread may touch the progress dialog. GTK isn't thread-safe and crashes at random when
+			// a build thread updates it. The build threads store the progress and the wait loop below shows it.
+			if (wxThread::IsMain()) {
+				progWnd.Update((int)(processedCount * progstep) - 1, progMsg);
+				progWnd.Fit();
+			}
+			else {
+				pendingProgValue = (int)(processedCount * progstep) - 1;
+				pendingProgMsg = progMsg;
+			}
 			wxLogMessage(progMsg);
 		}
 
@@ -1317,6 +1329,15 @@ int BodySlideApp::BuildListBodies(
 		});
 
 		while (!buildDone) {
+			{
+				std::lock_guard<std::mutex> lock(batchBuildMutex);
+				if (pendingProgValue >= 0) {
+					progWnd.Update(pendingProgValue, pendingProgMsg);
+					progWnd.Fit();
+					pendingProgValue = -1;
+				}
+			}
+
 			Yield();
 			wxMilliSleep(100);
 		}
