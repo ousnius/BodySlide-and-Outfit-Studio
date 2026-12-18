@@ -1,6 +1,7 @@
 #include "components/AddOnSliders.h"
 #include "components/MaskOps.h"
 #include "components/SliderSetIndex.h"
+#include "components/TweakBrush.h"
 #include "project/BrushStrokeController.h"
 #include "project/OutfitProject.h"
 #include "project/ProjectOperations.h"
@@ -2237,5 +2238,169 @@ TEST_CASE("Duplicated Starfield shapes get their own mesh file once they differ"
 		project.ConfigureInternalGeometry(*nif, "Outfit.nif");
 		CHECK(nif->GetExternalGeometryPathRefs(source)[0].get() == "Outfit\\Source_0");
 		CHECK(copyPath() == "Outfit\\Copy_0");
+	}
+}
+
+TEST_CASE("Gizmo rotation follows one model-space arc across transformed meshes", "[Gizmo]") {
+	Mesh translated, rotated;
+	nifly::MatTransform first, second;
+	first.translation = {10, 0, 0};
+	second.translation = {0, 20, 0};
+	second.rotation = nifly::RotVecToMat({1.5707963f, 0, 0});
+	second.scale = 2;
+	translated.SetXformMeshToModel(first);
+	rotated.SetXformMeshToModel(second);
+
+	TweakPickInfo start{}, end{};
+	start.center = {10, 0, 0};
+	start.origin = {11, 0, 0};
+	start.normal = {0, 0, 1};
+	end.origin = {10, 1, 0};
+	SECTION("Positive quarter turn") {}
+	SECTION("Negative quarter turn") {
+		end.origin.y = -1;
+	}
+
+	const std::vector<Mesh*> meshes{&translated, &rotated};
+	for (auto* mesh : meshes) {
+		mesh->nVerts = 3;
+		mesh->verts = std::make_unique<Vector3[]>(3);
+		mesh->verts[0] = mesh->TransformPosModelToMesh(start.origin);
+		mesh->verts[1] = mesh->TransformPosModelToMesh(start.center);
+		mesh->verts[2] = mesh->TransformPosModelToMesh({9, 0, 0});
+	}
+
+	TB_XForm brush;
+	brush.SetXFormType(1);
+	UndoStateProject undo;
+	undo.usss.resize(meshes.size());
+	brush.strokeInit(meshes, start, undo);
+	for (size_t i = 0; i < meshes.size(); ++i) {
+		Mesh* mesh = meshes[i];
+		brush.brushAction(mesh, end, nullptr, 0, undo.usss[i]);
+		const Vector3 opposite{10, -end.origin.y, 0};
+		CHECK(mesh->TransformPosMeshToModel(mesh->verts[0]).DistanceTo(end.origin) < 1e-4f);
+		CHECK(mesh->TransformPosMeshToModel(mesh->verts[1]).DistanceTo(start.center) < 1e-4f);
+		CHECK(mesh->TransformPosMeshToModel(mesh->verts[2]).DistanceTo(opposite) < 1e-4f);
+	}
+}
+
+TEST_CASE("Gizmo scaling uses model axes and drag distance across meshes", "[Gizmo]") {
+	Mesh identity, translated, rotated, scaled;
+	nifly::MatTransform transform;
+	transform.translation = {10, 0, 0};
+	translated.SetXformMeshToModel(transform);
+	transform.rotation = nifly::RotVecToMat({0, 0, 1.5707963f});
+	rotated.SetXformMeshToModel(transform);
+	transform.rotation = nifly::MatTransform{}.rotation;
+	transform.scale = 2;
+	scaled.SetXformMeshToModel(transform);
+
+	bool uniform = false;
+	SECTION("Global X") {}
+	SECTION("Uniform") {
+		uniform = true;
+	}
+
+	TweakPickInfo start{}, end{};
+	start.center = {10, 0, 0};
+	start.origin = {11, 0, 0};
+	start.view = {1, 0, 0};
+	end.origin = {21, 10, 0};
+	const std::vector<Mesh*> meshes{&identity, &translated, &rotated, &scaled};
+	for (auto* mesh : meshes) {
+		mesh->nVerts = 3;
+		mesh->verts = std::make_unique<Vector3[]>(3);
+		mesh->verts[0] = mesh->TransformPosModelToMesh({11, 2, 3});
+		mesh->verts[1] = mesh->TransformPosModelToMesh(start.center);
+		mesh->verts[2] = mesh->TransformPosModelToMesh({9, 2, 3});
+	}
+
+	TB_XForm brush;
+	brush.SetXFormType(uniform ? 3 : 2);
+	UndoStateProject undo;
+	undo.usss.resize(meshes.size());
+	brush.strokeInit(meshes, start, undo);
+	for (size_t i = 0; i < meshes.size(); ++i) {
+		CAPTURE(i);
+		Mesh* mesh = meshes[i];
+		brush.brushAction(mesh, end, nullptr, 0, undo.usss[i]);
+		const float y = uniform ? 4 : 2;
+		const float z = uniform ? 6 : 3;
+		CHECK(mesh->TransformPosMeshToModel(mesh->verts[0]).DistanceTo({12, y, z}) < 1e-4f);
+		CHECK(mesh->TransformPosMeshToModel(mesh->verts[1]).DistanceTo(start.center) < 1e-4f);
+		CHECK(mesh->TransformPosMeshToModel(mesh->verts[2]).DistanceTo({8, y, z}) < 1e-4f);
+	}
+}
+
+TEST_CASE("Gizmo strokes handle singular input", "[Gizmo]") {
+	Mesh mesh;
+	mesh.nVerts = 2;
+	mesh.verts = std::make_unique<Vector3[]>(2);
+	mesh.verts[0] = {-3, 0, 0};
+	mesh.verts[1] = {3, 0, 0};
+	TB_XForm brush;
+	UndoStateProject undo;
+	undo.usss.resize(1);
+	TweakPickInfo start{}, end{};
+	start.origin = {1, 0, 0};
+	start.view = {1, 0, 0};
+	start.normal = {0, 0, 1};
+	auto update = [&]() { brush.brushAction(&mesh, end, nullptr, 0, undo.usss[0]); };
+	SECTION("Crossing zero scale keeps a positive extent on each axis") {
+		brush.SetXFormType(2);
+		for (int axis = 0; axis < 3; ++axis) {
+			start.view = {};
+			start.view[axis] = 1;
+			mesh.verts[1] = start.view;
+			brush.strokeInit({&mesh}, start, undo);
+			end.origin = start.origin - start.view * 10;
+			update();
+			CHECK(mesh.verts[1][axis] == Catch::Approx(nifly::EPSILON).margin(1e-6f));
+		}
+	}
+	SECTION("A drag through the pivot preserves the last valid rotation and resumes") {
+		brush.SetXFormType(1);
+		brush.strokeInit({&mesh}, start, undo);
+		end.origin = {1, 1, 0};
+		update();
+		const auto last = mesh.verts[1];
+		REQUIRE(last.y == Catch::Approx(3.f / std::sqrt(2.f)));
+		end.origin = start.center;
+		update();
+		CHECK(mesh.verts[1] == last);
+		end.origin = {0, 1, 0};
+		update();
+		CHECK(mesh.verts[1].y == Catch::Approx(3));
+	}
+	SECTION("Dragging back to the start restores the exact coordinates") {
+		brush.SetXFormType(2);
+		brush.strokeInit({&mesh}, start, undo);
+		end.origin = {4, 0, 0};
+		update();
+		REQUIRE(mesh.verts[1].x != Catch::Approx(3));
+		brush.brushAction(&mesh, start, nullptr, 0, undo.usss[0]);
+		CHECK(mesh.verts[1] == Vector3(3, 0, 0));
+		CHECK(undo.usss[0].pointEndState.at(1) == Vector3(3, 0, 0));
+	}
+}
+
+TEST_CASE("Gizmo rotations resolve small signed drags", "[Gizmo]") {
+	Mesh mesh;
+	mesh.nVerts = 1;
+	mesh.verts = std::make_unique<Vector3[]>(1);
+	mesh.verts[0] = {10, 0, 0};
+	TB_XForm brush;
+	brush.SetXFormType(1);
+	TweakPickInfo start{}, drag{};
+	start.origin = {1, 0, 0};
+	start.normal = {0, 0, 1};
+	UndoStateProject undo;
+	undo.usss.resize(1);
+	brush.strokeInit({&mesh}, start, undo);
+	for (float dy : {-0.0001f, 0.0001f}) {
+		drag.origin = {1, dy, 0};
+		brush.brushAction(&mesh, drag, nullptr, 0, undo.usss.front());
+		CHECK(mesh.verts[0].y == Catch::Approx(10 * dy).margin(1e-7f));
 	}
 }

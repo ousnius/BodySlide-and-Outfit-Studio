@@ -1194,12 +1194,25 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 	auto& startState = uss.pointStartState;
 	auto& endState = uss.pointEndState;
 
+	if (dv.IsZero()) {
+		// Restore the exact initial coordinates when dragging back to the start.
+		const int count = cache[m].nCachedPoints;
+		for (int p = 0; p < count; ++p)
+			endState[p] = m->verts[p] = startState[p];
+		m->QueueUpdate(Mesh::UpdateType::Position);
+		return;
+	}
+
+	// The gizmo axes are model axes, so scaling acts in model space.
+	const bool modelSpace = xformType == 2 || xformType == 3;
+
 	// Project dv onto movement axis (which is stored in pick.view)
 	dv.x *= pick.view.x;
 	dv.y *= pick.view.y;
 	dv.z *= pick.view.z;
 
-	Vector3 center = m->TransformPosModelToMesh(pick.center);
+	// Model-space transforms act on offsets relative to the pivot.
+	const Vector3 center = modelSpace ? Vector3() : m->TransformPosModelToMesh(pick.center);
 
 	Matrix4 xform;
 	if (xformType == 0) {
@@ -1208,15 +1221,18 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 	else if (xformType == 1) {
 		xform.PushTranslate(center);
 
-		Vector3 a = pick.origin - center;
-		Vector3 b = pickInfo.origin - center;
-		Vector3 dir = a.cross(b);
-		float sign = dir.dot(pick.normal);
-		float angle = a.angle(pickInfo.origin - center);
-		if (sign < 0)
-			angle = -angle;
+		// Cursor hits and the shared pivot describe the same model-space arc for every mesh.
+		const Vector3 a = pick.origin - pick.center;
+		const Vector3 b = pickInfo.origin - pick.center;
+		// No angle is defined at the pivot. Keep the last valid stroke result.
+		if (a.length() <= EPSILON || b.length() <= EPSILON)
+			return;
+		// Use the signed angle in the pick plane, as for bone transforms.
+		// acos of the normalized dot product rounds fine rotations to zero.
+		const float angle = std::atan2(a.cross(b).dot(pick.normal), a.dot(b));
 
-		xform.PushRotate(angle, pick.normal);
+		// The axis must be in the coordinate system where xform acts.
+		xform.PushRotate(angle, m->TransformDirModelToMesh(pick.normal));
 		xform.PushTranslate(center * -1.0f);
 	}
 	else if (xformType == 2) {
@@ -1224,11 +1240,11 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 
 		Vector3 dist(1.0f, 1.0f, 1.0f);
 		if (fabs(dv.x) > EPSILON)
-			dist.x = fabs(1.0f + dv.x / 10.0f);
+			dist.x = std::max(EPSILON, std::fabs(1.0f + dv.x / 10.0f));
 		else if (fabs(dv.y) > EPSILON)
-			dist.y = fabs(1.0f + dv.y / 10.0f);
+			dist.y = std::max(EPSILON, std::fabs(1.0f + dv.y / 10.0f));
 		else if (fabs(dv.z) > EPSILON)
-			dist.z = fabs(1.0f + dv.z / 10.0f);
+			dist.z = std::max(EPSILON, std::fabs(1.0f + dv.z / 10.0f));
 
 		xform.PushScale(dist.x, dist.y, dist.z);
 		xform.PushTranslate(center * -1.0f);
@@ -1236,34 +1252,36 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 	else if (xformType == 3) {
 		xform.PushTranslate(center);
 
-		Vector3 a = m->TransformPosModelToMesh(pick.origin) - center;
-		Vector3 b = m->TransformPosModelToMesh(pickInfo.origin) - center;
-		Vector3 dist = a + b;
-
-		float scale = (dist.x + dist.y) / 2.0f;
-		scale = fabs(1.0f + scale / 10.0f);
-		if (scale > EPSILON)
-			xform.PushScale(scale, scale, scale);
+		// Use the unprojected model-space drag regardless of mesh scale or orientation.
+		const Vector3 dist = pickInfo.origin - pick.origin;
+		const float drag = (dist.x + dist.y) / 2.0f;
+		const float scale = std::max(EPSILON, std::fabs(1.0f + drag / 10.0f));
+		xform.PushScale(scale, scale, scale);
 
 		xform.PushTranslate(center * -1.0f);
 	}
 
-	Vector3 vs;
-	Vector3 ve;
-	Vector3 vf;
-
 	TweakBrushMeshCache* meshCache = &cache[m];
-	for (int p = 0; p < meshCache->nCachedPoints; p++) {
-		vs = startState[p];
-		ve = xform * vs;
-		ve -= vs;
+	if (modelSpace) {
+		for (int p = 0; p < meshCache->nCachedPoints; ++p) {
+			const Vector3 start = startState[p];
+			const Vector3 model = m->TransformPosMeshToModel(start);
+			const Vector3 target = pick.center + xform * (model - pick.center);
+			const float weight = m->mask ? 1.0f - m->mask[p] : 1.0f;
+			endState[p] = m->verts[p] = start + m->TransformDiffModelToMesh(target - model) * weight;
+		}
+	}
+	else {
+		for (int p = 0; p < meshCache->nCachedPoints; p++) {
+			Vector3 vs = startState[p];
+			Vector3 ve = xform * vs;
+			ve -= vs;
 
-		if (m->mask)
-			ve = ve * (1.0f - m->mask[p]);
+			if (m->mask)
+				ve = ve * (1.0f - m->mask[p]);
 
-		vf = vs + ve;
-
-		endState[p] = m->verts[p] = (vf);
+			endState[p] = m->verts[p] = vs + ve;
+		}
 	}
 
 	m->QueueUpdate(Mesh::UpdateType::Position);

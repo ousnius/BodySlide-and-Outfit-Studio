@@ -1142,7 +1142,7 @@ void OutfitStudioFrame::ApplyRefresh(RefreshFlags flags) {
 		SetPendingChanges();
 }
 
-bool OutfitStudioFrame::CheckEditableState() {
+bool OutfitStudioFrame::CheckEditableState(bool meshTransform) {
 	if (!activeItem)
 		return false;
 
@@ -1150,7 +1150,7 @@ bool OutfitStudioFrame::CheckEditableState() {
 
 	// These brushes do not modify slider morph data, so they are always
 	// editable regardless of slider state.
-	if (activeTool == ToolID::MaskBrush || activeTool == ToolID::WeightBrush || activeTool == ToolID::ColorBrush || activeTool == ToolID::AlphaBrush)
+	if (!meshTransform && (activeTool == ToolID::MaskBrush || activeTool == ToolID::WeightBrush || activeTool == ToolID::ColorBrush || activeTool == ToolID::AlphaBrush))
 		return true;
 
 	if (editor.bEditSlider) {
@@ -1179,7 +1179,7 @@ bool OutfitStudioFrame::CheckEditableState() {
 		return true;
 	}
 
-	if (activeTool == ToolID::UndiffBrush) {
+	if (!meshTransform && activeTool == ToolID::UndiffBrush) {
 		wxMessageBox(_("You can only use the undiff brush while editing a slider. Note, use the pencil button next to a slider to enable editing of that slider's morph."),
 						wxMessageBoxCaptionStr,
 						wxOK,
