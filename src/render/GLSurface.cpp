@@ -986,11 +986,21 @@ bool GLSurface::SetContext() {
 	return false;
 }
 
+void GLSurface::RunBeforeRender() {
+	if (!beforeRender || inBeforeRender)
+		return;
+
+	inBeforeRender = true;
+	beforeRender();
+	inBeforeRender = false;
+}
+
 void GLSurface::RenderOneFrame() {
-	if (!canvas)
+	if (!canvas || inBeforeRender)
 		return;
 
 	canvas->SetCurrent(*context);
+	RunBeforeRender();
 	RenderScene();
 	canvas->SwapBuffers();
 }
@@ -1012,6 +1022,7 @@ bool GLSurface::RenderToImage(uint32_t width, uint32_t height, std::vector<uint8
 
 		// Sizes or sample counts the driver can't do leave the framebuffer incomplete
 		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+			RunBeforeRender();
 			RenderScene();
 			buffer.Resolve();
 

@@ -104,6 +104,10 @@ wxBEGIN_EVENT_TABLE(OutfitStudioFrame, wxFrame)
 	EVT_MENU(XRCID("editClearPivotAnchors"), OutfitStudioFrame::OnClearPivotAnchors)
 	EVT_MENU(XRCID("btnEditPivotAnchors"), OutfitStudioFrame::OnEditPivotAnchors)
 	EVT_MENU(XRCID("btnClearPivotAnchors"), OutfitStudioFrame::OnClearPivotAnchors)
+	EVT_MENU(XRCID("editGizmoXMirror"), OutfitStudioFrame::OnGizmoOption)
+	EVT_MENU(XRCID("editIndividualOrigins"), OutfitStudioFrame::OnGizmoOption)
+	EVT_MENU(XRCID("editNormalOrientation"), OutfitStudioFrame::OnGizmoOption)
+	EVT_MENU(XRCID("editShowOriginAxes"), OutfitStudioFrame::OnGizmoOption)
 
 	EVT_MENU(wxID_ANY, OutfitStudioFrame::OnMenuItem)
 	EVT_MENU(XRCID("packProjects"), OutfitStudioFrame::OnPackProjects)
@@ -500,39 +504,6 @@ OutfitStudioFrame::OutfitStudioFrame(const wxPoint& pos, const wxSize& size) {
 	animationPane = dynamic_cast<wxCollapsiblePane*>(FindWindowByName("animationPane"));
 	notesPane = dynamic_cast<wxCollapsiblePane*>(FindWindowByName("notesPane"));
 	projectNotes = (wxTextCtrl*)FindWindowByName("projectNotes");
-
-	Bind(
-		wxEVT_MENU,
-		[this](wxCommandEvent& event) {
-			glView->SetGizmoXMirror(event.IsChecked());
-			menuBar->Check(XRCID("editGizmoXMirror"), event.IsChecked());
-			toolBarV->ToggleTool(XRCID("editGizmoXMirror"), event.IsChecked());
-		},
-		XRCID("editGizmoXMirror"));
-	Bind(
-		wxEVT_MENU,
-		[this](wxCommandEvent& event) {
-			glView->SetIndividualOrigins(event.IsChecked());
-			menuBar->Check(XRCID("editIndividualOrigins"), event.IsChecked());
-			toolBarV->ToggleTool(XRCID("editIndividualOrigins"), event.IsChecked());
-		},
-		XRCID("editIndividualOrigins"));
-	Bind(
-		wxEVT_MENU,
-		[this](wxCommandEvent& event) {
-			glView->SetNormalOrientation(event.IsChecked());
-			menuBar->Check(XRCID("editNormalOrientation"), event.IsChecked());
-			toolBarV->ToggleTool(XRCID("editNormalOrientation"), event.IsChecked());
-		},
-		XRCID("editNormalOrientation"));
-	Bind(
-		wxEVT_MENU,
-		[this](wxCommandEvent& event) {
-			glView->SetShowOriginAxes(event.IsChecked());
-			menuBar->Check(XRCID("editShowOriginAxes"), event.IsChecked());
-			toolBarV->ToggleTool(XRCID("editShowOriginAxes"), event.IsChecked());
-		},
-		XRCID("editShowOriginAxes"));
 
 	if (meshTabButton) {
 		meshTabButton->SetCheck();

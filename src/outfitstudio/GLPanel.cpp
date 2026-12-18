@@ -51,6 +51,7 @@ wxEND_EVENT_TABLE()
 
 wxGLPanel::wxGLPanel(wxWindow* parent, const wxSize& size, const wxGLAttributes& attribs)
 	: wxGLCanvas(parent, attribs, wxID_ANY, wxDefaultPosition, size, wxFULL_REPAINT_ON_RESIZE) {
+	gls.SetBeforeRender([this]() { RefreshAttachedPivot(); });
 	context = std::make_unique<wxGLContext>(this, nullptr, &GLSurface::GetGLContextAttribs());
 }
 
@@ -264,8 +265,7 @@ void wxGLPanel::SetMeshTextures(const std::string& shapeName,
 	}
 }
 
-void wxGLPanel::UpdateMeshVertices(
-	const std::string& shapeName, std::vector<Vector3>* verts, bool updateBVH, bool recalcNormals, bool render, std::vector<Vector2>* uvs, bool refreshAttachedPivot) {
+void wxGLPanel::UpdateMeshVertices(const std::string& shapeName, std::vector<Vector3>* verts, bool updateBVH, bool recalcNormals, bool render, std::vector<Vector2>* uvs) {
 	Mesh* m = gls.GetMesh(shapeName);
 	if (m) {
 		gls.Update(m, verts, uvs);
@@ -276,8 +276,7 @@ void wxGLPanel::UpdateMeshVertices(
 		if (recalcNormals)
 			m->SmoothNormals();
 
-		if (refreshAttachedPivot)
-			MarkAttachedPivotDirty(shapeName);
+		MarkAttachedPivotDirty(shapeName);
 	}
 
 	if (render)

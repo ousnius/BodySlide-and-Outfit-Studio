@@ -301,13 +301,11 @@ void wxGLPanel::UpdateTransform(const wxPoint& screenPos) {
 
 		// Live mesh update to show the pose change immediately.
 		if (auto* nif = os->project->GetWorkNif()) {
-			BeginAttachedPivotUpdate();
 			for (auto& s : nif->GetShapes()) {
 				std::vector<Vector3> verts;
 				os->project->GetLiveVerts(s, verts);
 				UpdateMeshVertices(s->name.get(), &verts, true, true, false);
 			}
-			EndAttachedPivotUpdate();
 		}
 
 		// Keep the pose-sliders GUI in sync with the new values.
@@ -374,13 +372,11 @@ void wxGLPanel::UpdateTransform(const wxPoint& screenPos) {
 
 	// Live mesh update (so skinned vertices follow the bone).
 	if (nif) {
-		BeginAttachedPivotUpdate();
 		for (auto& s : nif->GetShapes()) {
 			std::vector<Vector3> verts;
 			os->project->GetLiveVerts(s, verts);
 			UpdateMeshVertices(s->name.get(), &verts, true, true, false);
 		}
-		EndAttachedPivotUpdate();
 	}
 
 	UpdateBones();
@@ -410,23 +406,19 @@ void wxGLPanel::EndTransform() {
 			}
 
 			if (os->project->bPose) {
-				BeginAttachedPivotUpdate();
 				for (auto& s : os->project->GetWorkNif()->GetShapes()) {
 					std::vector<Vector3> verts;
 					os->project->GetLiveVerts(s, verts);
 					UpdateMeshVertices(s->name.get(), &verts, true, true, false);
 				}
-				EndAttachedPivotUpdate();
 			}
 		}
 		else if (os->project->bPose) {
-			BeginAttachedPivotUpdate();
 			for (auto& s : os->project->GetWorkNif()->GetShapes()) {
 				std::vector<Vector3> verts;
 				os->project->GetLiveVerts(s, verts);
 				UpdateMeshVertices(s->name.get(), &verts, true, true, false);
 			}
-			EndAttachedPivotUpdate();
 		}
 	}
 	else {
@@ -760,36 +752,32 @@ void wxGLPanel::UpdateAttachedPivot() {
 	if (attachedPivotAnchors.empty() && pendingPivotAnchors.empty() && !attachedPivotMarkerCount)
 		return;
 
-	if (attachedPivotUpdateDepth > 0) {
-		attachedPivotDirty = true;
+	attachedPivotDirty = true;
+	gls.RenderOneFrame();
+}
+
+void wxGLPanel::RefreshAttachedPivot() {
+	// Physics frames skip it; StopPump's ApplyPose catches up.
+	if (!attachedPivotDirty || (os && os->physicsPreview && os->physicsPreview->IsPumping()))
 		return;
-	}
 
 	attachedPivotDirty = false;
 	ClearAttachedPivotMarkers();
 
 	Vector3 center;
 	if (pivotAnchorCaptureActive) {
-		if (pendingPivotAnchors.empty()) {
-			gls.RenderOneFrame();
-			return;
-		}
-		if (!ResolvePivotAnchorCenter(pendingPivotAnchors, center))
-			return;
-		UpdateAttachedPivotMarkers(center);
+		if (!pendingPivotAnchors.empty() && ResolvePivotAnchorCenter(pendingPivotAnchors, center))
+			UpdateAttachedPivotMarkers(center);
 	}
 	else if (ResolveAttachedPivotCenter(center)) {
 		UpdateAttachedPivotMarkers(center);
-		if (transformMode && !isTransforming) {
+		if (transformMode && !isTransforming)
 			ShowTransformTool(true, false);
-			return;
-		}
 	}
 	else if (!attachedPivotAnchors.empty()) {
-		InvalidateAttachedPivot();
+		// Changes tool states and closes popups, so not while a frame is being drawn.
+		CallAfter([this]() { InvalidateAttachedPivot(); });
 	}
-
-	gls.RenderOneFrame();
 }
 
 void wxGLPanel::SetIndividualOrigins(bool enabled) {
@@ -945,17 +933,6 @@ void wxGLPanel::EndPivotAnchorRadiusDrag() {
 	isAdjustingPivotAnchorRadius = false;
 }
 
-void wxGLPanel::BeginAttachedPivotUpdate() {
-	++attachedPivotUpdateDepth;
-}
-
-bool wxGLPanel::EndAttachedPivotUpdate() {
-	if (attachedPivotUpdateDepth <= 0 || --attachedPivotUpdateDepth != 0 || !attachedPivotDirty)
-		return false;
-	UpdateAttachedPivot();
-	return transformMode && !isTransforming && !pivotAnchorCaptureActive && !attachedPivotAnchors.empty();
-}
-
 void wxGLPanel::MarkAttachedPivotDirty(const std::string& shapeName) {
 	auto referencesShape = [&shapeName](const std::vector<PivotAnchor>& anchors) {
 		return std::any_of(anchors.begin(), anchors.end(), [&shapeName](const PivotAnchor& anchor) { return anchor.shapeName == shapeName; });
@@ -965,8 +942,6 @@ void wxGLPanel::MarkAttachedPivotDirty(const std::string& shapeName) {
 		return;
 
 	attachedPivotDirty = true;
-	if (attachedPivotUpdateDepth == 0)
-		UpdateAttachedPivot();
 }
 
 void wxGLPanel::InvalidateAttachedPivot() {

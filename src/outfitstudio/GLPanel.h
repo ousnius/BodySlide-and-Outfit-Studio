@@ -88,9 +88,8 @@ public:
 	float GetPivotMarkerTransparency() const { return pivotMarkerTransparency; }
 	void InvalidatePivotAnchorsForShape(const std::string& shapeName);
 	void ClearAttachedPivot();
+	// Flags the anchor markers for an update before the next frame is drawn.
 	void MarkAttachedPivotDirty(const std::string& shapeName);
-	void BeginAttachedPivotUpdate();
-	bool EndAttachedPivotUpdate();
 
 	void SetMeshTextures(const std::string& shapeName,
 						 const std::vector<std::string>& textureFiles,
@@ -106,8 +105,7 @@ public:
 							bool updateBVH = true,
 							bool recalcNormals = true,
 							bool render = true,
-							std::vector<nifly::Vector2>* uvs = nullptr,
-							bool refreshAttachedPivot = true);
+							std::vector<nifly::Vector2>* uvs = nullptr);
 	void RecalculateMeshBVH(const std::string& shapeName);
 
 	void ShowShape(const std::string& shapeName, bool show = true);
@@ -191,6 +189,7 @@ public:
 	void ShowRotationCenter(bool show = true);
 
 	void ShowTransformTool(bool show = true, bool refreshFrames = true);
+	// Updates the anchor markers and renders.
 	void UpdateAttachedPivot();
 	void UpdateTransformCenter();
 	void UpdateTransformTool();
@@ -400,6 +399,7 @@ private:
 	void UpdatePivotAnchorRadius(const wxPoint& screenPos);
 	void EndPivotAnchorRadiusDrag();
 	void InvalidateAttachedPivot();
+	void RefreshAttachedPivot();
 
 	void OnShown();
 	void OnPaint(wxPaintEvent& event);
@@ -461,7 +461,6 @@ private:
 	float pivotMarkerTransparency = 0.5f;
 	size_t attachedPivotMarkerCount = 0;
 	bool attachedPivotDirty = false;
-	int attachedPivotUpdateDepth = 0;
 	std::string hoverHighlightName;
 	// Bone under the cursor while bones are shown, highlighted in the viewport
 	std::string hoverBone;

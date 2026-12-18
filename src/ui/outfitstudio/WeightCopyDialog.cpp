@@ -241,13 +241,11 @@ void WeightCopyDialog::RestorePoseState() {
 	project->bPose = prevBPose;
 
 	// Apply pose to meshes
-	glView->BeginAttachedPivotUpdate();
 	for (auto& shape : project->GetWorkNif()->GetShapes()) {
 		std::vector<Vector3> verts;
 		project->GetLiveVerts(shape, verts);
 		glView->UpdateMeshVertices(shape->name.get(), &verts, true, true, false);
 	}
-	glView->EndAttachedPivotUpdate();
 	glView->UpdateBones();
 	glView->Render();
 
@@ -277,13 +275,11 @@ void WeightCopyDialog::OnPoseSelected(wxCommandEvent&) {
 	}
 
 	// Apply pose to meshes
-	glView->BeginAttachedPivotUpdate();
 	for (auto& shape : project->GetWorkNif()->GetShapes()) {
 		std::vector<Vector3> verts;
 		project->GetLiveVerts(shape, verts);
 		glView->UpdateMeshVertices(shape->name.get(), &verts, true, true, false);
 	}
-	glView->EndAttachedPivotUpdate();
 	glView->UpdateBones();
 	glView->Render();
 }
@@ -322,7 +318,6 @@ void WeightCopyDialog::UndoPreview() {
 	if (!previewActive)
 		return;
 
-	glView->BeginAttachedPivotUpdate();
 	for (auto& uss : previewUndoState.usss) {
 		Mesh* m = glView->GetMesh(uss.shapeName);
 		if (!m)
@@ -355,14 +350,12 @@ void WeightCopyDialog::UndoPreview() {
 		}
 	}
 
-	glView->EndAttachedPivotUpdate();
 	previewUndoState.usss.clear();
 	previewActive = false;
 	project->morpher.ClearProximityCache();
 }
 
 void WeightCopyDialog::ApplyPreviewWeights() {
-	glView->BeginAttachedPivotUpdate();
 	for (auto& uss : previewUndoState.usss) {
 		Mesh* m = glView->GetMesh(uss.shapeName);
 		if (!m)
@@ -394,7 +387,6 @@ void WeightCopyDialog::ApplyPreviewWeights() {
 			}
 		}
 	}
-	glView->EndAttachedPivotUpdate();
 }
 
 void WeightCopyDialog::GetNormalizeBones(std::vector<std::string>* normBones, std::vector<std::string>* notNormBones) {

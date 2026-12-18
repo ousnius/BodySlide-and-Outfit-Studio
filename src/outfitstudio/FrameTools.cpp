@@ -376,6 +376,23 @@ void OutfitStudioFrame::OnClearPivotAnchors(wxCommandEvent& WXUNUSED(event)) {
 		glView->ClearPivotAnchors();
 }
 
+void OutfitStudioFrame::OnGizmoOption(wxCommandEvent& event) {
+	const int id = event.GetId();
+	const bool checked = event.IsChecked();
+	if (id == XRCID("editGizmoXMirror"))
+		glView->SetGizmoXMirror(checked);
+	else if (id == XRCID("editIndividualOrigins"))
+		glView->SetIndividualOrigins(checked);
+	else if (id == XRCID("editNormalOrientation"))
+		glView->SetNormalOrientation(checked);
+	else if (id == XRCID("editShowOriginAxes"))
+		glView->SetShowOriginAxes(checked);
+
+	// The same command comes from the menu and the toolbar; keep both in sync.
+	menuBar->Check(id, checked);
+	toolBarV->ToggleTool(id, checked);
+}
+
 void OutfitStudioFrame::UpdatePivotAnchorTools(bool editing, bool committed) {
 	const bool active = editing || committed;
 	const bool hasProjectShapes = project && project->GetWorkNif() && !project->GetWorkNif()->GetShapes().empty();
@@ -398,18 +415,20 @@ void OutfitStudioFrame::UpdatePivotAnchorTools(bool editing, bool committed) {
 		toolBarV->EnableTool(editId, canEdit);
 		toolBarV->EnableTool(XRCID("btnClearPivotAnchors"), canClear);
 
-		const char* iconName = editing ? "PivotAnchorsEditing.svg" : (committed ? "PivotAnchorsCommitted.svg" : "PivotAnchors.svg");
-		wxBitmap icon(wxString::FromUTF8(Config["AppDir"].c_str()) + "/res/images/" + iconName, wxBITMAP_TYPE_ANY);
-		wxBitmap disabledIcon;
-		if (active)
-			disabledIcon = icon;
-		else
-			disabledIcon = wxBitmap(wxString::FromUTF8(Config["AppDir"].c_str()) + "/res/images/PivotAnchors_d.svg", wxBITMAP_TYPE_ANY);
-		if (icon.IsOk())
-			toolBarV->SetToolNormalBitmap(editId, icon);
-		if (disabledIcon.IsOk())
-			toolBarV->SetToolDisabledBitmap(editId, disabledIcon);
-		toolBarV->Realize();
+		// Each icon swap re-lays out the toolbar, so only swap when the state changes.
+		const int iconState = editing ? 2 : (committed ? 1 : 0);
+		if (iconState != pivotAnchorIconState) {
+			pivotAnchorIconState = iconState;
+			const wxString imageDir = wxString::FromUTF8(Config["AppDir"].c_str()) + "/res/images/";
+			const wxSize iconSize(24, 24);
+			const char* iconName = editing ? "PivotAnchorsEditing.svg" : (committed ? "PivotAnchorsCommitted.svg" : "PivotAnchors.svg");
+			const wxBitmapBundle icon = wxBitmapBundle::FromSVGFile(imageDir + iconName, iconSize);
+			const wxBitmapBundle disabledIcon = active ? icon : wxBitmapBundle::FromSVGFile(imageDir + "PivotAnchors_d.svg", iconSize);
+			if (icon.IsOk())
+				toolBarV->SetToolNormalBitmap(editId, icon);
+			if (disabledIcon.IsOk())
+				toolBarV->SetToolDisabledBitmap(editId, disabledIcon);
+		}
 	}
 }
 
