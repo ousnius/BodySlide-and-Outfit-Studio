@@ -1003,6 +1003,9 @@
     <ClInclude Include="src\ui\outfitstudio\SliderDataDialog.h">
       <Filter>UI\Outfit Studio</Filter>
     </ClInclude>
+    <ClInclude Include="src\ui\outfitstudio\SliderTransferDialog.h">
+      <Filter>UI\Outfit Studio</Filter>
+    </ClInclude>
     <ClInclude Include="src\project\OutfitProject.h">
       <Filter>Project</Filter>
     </ClInclude>
@@ -2572,6 +2575,9 @@
       <Filter>UI\Outfit Studio</Filter>
     </ClCompile>
     <ClCompile Include="src\ui\outfitstudio\SliderDataDialog.cpp">
+      <Filter>UI\Outfit Studio</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\outfitstudio\SliderTransferDialog.cpp">
       <Filter>UI\Outfit Studio</Filter>
     </ClCompile>
     <ClCompile Include="src\project\OutfitProject.cpp">

@@ -316,7 +316,10 @@ public:
 	// Morph of a slider on a shape in NIF coordinates, one delta per vertex
 	OpResult GetSliderDeltas(nifly::NiShape* shape, const std::string& sliderName, std::vector<nifly::Vector3>& outDeltas);
 
+	// Slider Transfer: fits rigid movement of a reference or master shape around anchor vertices and writes it to
+	// other shapes. Points of a shape in the space the fit uses, and the transform to get there.
 	bool GetTransferGeometry(nifly::NiShape* shape, std::vector<nifly::Vector3>& points, nifly::MatTransform& toGlobal);
+	// Fits the movement of a slider of the source and lists the targets whose morph would change.
 	TransferStatus PlanSliderTransfer(nifly::NiShape* source,
 									  MeshAnalysis::TransferSource& geometry,
 									  const nifly::MatTransform& toGlobal,
@@ -324,16 +327,17 @@ public:
 									  const std::vector<SliderTransferTarget>& targets,
 									  bool replace,
 									  SliderTransferBatch& batch);
+	// Fails if a planned write would land in morph data that another shape or slider owns.
 	OpResult ValidateTransferWrites(const std::vector<SliderTransferBatch>& plan, const std::vector<SliderTransferTarget>& targets);
-	bool RemoveStaleTransferShapes(UndoStateProject& state, bool undo);
-	bool RestoreTransfer(nifly::NiShape* receiver, const UndoStateShape& state, const std::string& slider);
-	bool TransferStateMatches(const UndoStateShape& state, const std::string& slider, bool applied);
+	// The morph changes one target needs for a planned slider. False if it doesn't change or can't be written.
 	bool CalculateSliderTransfer(const SliderTransferBatch& batch,
 								 const SliderTransferTarget& target,
 								 bool replace,
 								 SliderTransferBatch::Match& match,
-								 std::unordered_map<uint16_t, nifly::Vector3>* changes = nullptr,
-								 std::vector<nifly::Vector3>* before = nullptr);
+								 std::unordered_map<uint16_t, nifly::Vector3>* changes = nullptr);
+	// Writes one planned slider to its targets as one undo step, making linked data local first.
+	// Fails without writing a target whose data changed since the plan was made.
+	OpResult ApplySliderTransfer(const SliderTransferBatch& batch, const std::vector<SliderTransferTarget>& targets, bool replace, UndoStateProject& usp);
 
 	// Replaces the deltas of the given vertices, or adds to them. Deltas are in NIF coordinates.
 	OpResult SetSliderDeltas(nifly::NiShape* shape, const std::string& sliderName, const std::unordered_map<uint16_t, nifly::Vector3>& deltas, bool add);

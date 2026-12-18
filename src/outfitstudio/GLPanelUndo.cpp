@@ -8,7 +8,6 @@ See the included LICENSE file
 #include "GLPanel.h"
 #include "OutfitStudioFrame.h"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
@@ -17,14 +16,6 @@ See the included LICENSE file
 using namespace nifly;
 
 bool wxGLPanel::RestoreMode(UndoStateProject* usp) {
-	// Direct slider deltas need no edit-mode switch. Otherwise Ctrl+Z only
-	// selects the next slider on the first press of every batch undo step.
-	if (usp->undoType == UndoType::VertexPosition && !usp->sliderName.empty() && !usp->usss.empty()
-		&& std::all_of(usp->usss.begin(), usp->usss.end(), [](const UndoStateShape& state) {
-			   return !state.restDiffs.empty() && state.pointStartState.empty() && state.pointEndState.empty();
-		   }))
-		return false;
-
 	bool modeChanged = false;
 	UndoType undoType = usp->undoType;
 	if (undoType == UndoType::VertexPosition && os->editor.activeSlider != usp->sliderName) {
@@ -343,26 +334,10 @@ void wxGLPanel::UpdateAfterSkeletonUndo() {
 	os->SetPendingChanges();
 }
 
-bool wxGLPanel::PrepareTransferReplay(UndoStateProject& state, bool undo) {
-	if (state.usss.empty() || !state.usss.front().transferVertexCount)
-		return true;
-
-	ProjectOperations ops(*os->project, os->editor);
-	if (!ops.RemoveStaleTransferShapes(state, undo))
-		return true;
-	os->statusBar->SetStatusText(_("Skipped slider transfer data that changed outside undo history."), 0);
-	if (!state.usss.empty())
-		return true;
-	os->editor.undoHistory.DiscardStep(undo);
-	return false;
-}
-
 bool wxGLPanel::UndoStroke() {
 	UndoStateProject* curState = os->editor.undoHistory.GetCurState();
 	if (!curState)
 		return false;
-	if (!PrepareTransferReplay(*curState, true))
-		return true;
 	if (RestoreMode(curState))
 		return true;
 	if (!os->editor.undoHistory.BackStepHistory())
@@ -377,8 +352,6 @@ bool wxGLPanel::RedoStroke() {
 	UndoStateProject* curState = os->editor.undoHistory.GetNextState();
 	if (!curState)
 		return false;
-	if (!PrepareTransferReplay(*curState, false))
-		return true;
 	if (RestoreMode(curState))
 		return true;
 	if (!os->editor.undoHistory.ForwardStepHistory())

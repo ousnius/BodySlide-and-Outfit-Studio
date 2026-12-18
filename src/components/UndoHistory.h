@@ -7,7 +7,6 @@ See the included LICENSE file
 
 #include <cstdint>
 #include <memory>
-#include <string>
 #include <vector>
 
 struct UndoStateProject;
@@ -25,9 +24,6 @@ public:
 	bool BackStepHistory();
 	bool ForwardStepHistory();
 	void ClearHistory();
-	void DiscardStep(bool undo);
-	void RenameTransferShape(const std::string& oldName, const std::string& newName);
-	void RenameTransferSlider(const std::string& oldName, const std::string& newName);
 
 	bool CanUndo() const { return curIndex != UH_NONE; }
 

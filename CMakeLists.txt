@@ -597,6 +597,7 @@ set(BSOS_OUTFIT_STUDIO_SOURCES
 	src/ui/outfitstudio/ShapeProperties.cpp
 	src/ui/outfitstudio/SliderDataDialog.cpp
 	src/ui/outfitstudio/SliderDataImportDialog.cpp
+	src/ui/outfitstudio/SliderTransferDialog.cpp
 	src/ui/outfitstudio/WeightCopyDialog.cpp
 	src/ui/outfitstudio/wxBrushSettingsPopup.cpp
 )

@@ -184,7 +184,6 @@ public:
 
 	bool RestoreMode(UndoStateProject* usp);
 	void ApplyUndoState(UndoStateProject* usp, bool bUndo, bool bRender = true);
-	bool PrepareTransferReplay(UndoStateProject& state, bool undo);
 	bool UndoStroke();
 	bool RedoStroke();
 

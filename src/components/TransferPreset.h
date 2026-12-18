@@ -4,6 +4,8 @@ See the included LICENSE file
 */
 #pragma once
 
+#include "MeshAnalysis.h"
+
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -11,36 +13,116 @@ See the included LICENSE file
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace MeshAnalysis {
+// Settings of a Slider Transfer, saved as a .stanchors JSON file. Anchors are vertex numbers of the
+// source shape, so they are only reused when the source still has the same indexed topology.
 struct TransferPreset {
+	static constexpr int Version = 1;
+	static constexpr size_t MaxFileSize = 1024 * 1024;
+
 	std::string source;
 	bool reference = false;
 	int mode = 0;
+	bool allowScale = false;
 	bool replace = false;
 	std::set<std::string> sliders;
-	std::string anchors; // Same topology and vertex checks as legacy ST1 files.
+	uint64_t topology = 0;
+	std::vector<int> anchors;
 
-	bool allowScale = false;
-
+	// Throws nlohmann::json::exception for names that aren't valid UTF-8.
 	std::string Encode() const {
-		return "ST2 "
-			   + nlohmann::json{{"source", source},
-								{"reference", reference},
-								{"mode", mode},
-								{"replace", replace},
-								{"allowScale", allowScale},
-								{"sliders", sliders},
-								{"anchors", anchors}}
-					 .dump();
+		nlohmann::json j{{"version", Version},
+						 {"source", source},
+						 {"reference", reference},
+						 {"mode", mode},
+						 {"allowScale", allowScale},
+						 {"replace", replace},
+						 {"sliders", sliders},
+						 {"topology", std::to_string(topology)},
+						 {"anchors", anchors}};
+		return j.dump(1, '\t');
 	}
 
+	static std::optional<TransferPreset> Decode(const std::string& data) {
+		if (data.size() > MaxFileSize)
+			return {};
+		auto j = nlohmann::json::parse(data, nullptr, false);
+		if (!j.is_object())
+			return {};
+
+		auto value = [&](const char* key) -> const nlohmann::json& {
+			static const nlohmann::json missing;
+			auto it = j.find(key);
+			return it != j.end() ? *it : missing;
+		};
+		const auto& version = value("version");
+		const auto& source = value("source");
+		const auto& reference = value("reference");
+		const auto& mode = value("mode");
+		const auto& allowScale = value("allowScale");
+		const auto& replace = value("replace");
+		const auto& sliders = value("sliders");
+		const auto& topology = value("topology");
+		const auto& anchors = value("anchors");
+		if (!version.is_number_integer() || version.get<int>() != Version || !source.is_string() || !reference.is_boolean() || !mode.is_number_integer()
+			|| !allowScale.is_boolean() || !replace.is_boolean() || !sliders.is_array() || !topology.is_string() || !anchors.is_array())
+			return {};
+
+		TransferPreset p;
+		p.source = source.get<std::string>();
+		p.reference = reference.get<bool>();
+		p.mode = mode.get<int>();
+		p.allowScale = p.mode != 0 && allowScale.get<bool>();
+		p.replace = replace.get<bool>();
+		// Masters only offer Move and Copy, references also the centroid fit.
+		if (p.source.empty() || p.mode < 0 || p.mode > (p.reference ? 2 : 1))
+			return {};
+
+		const auto& digits = topology.get_ref<const std::string&>();
+		if (digits.empty() || digits.size() > 20 || digits.find_first_not_of("0123456789") != std::string::npos)
+			return {};
+		try {
+			p.topology = std::stoull(digits);
+		}
+		catch (const std::exception&) {
+			return {};
+		}
+
+		for (const auto& name : sliders) {
+			if (!name.is_string())
+				return {};
+			p.sliders.insert(name.get<std::string>());
+		}
+
+		if (anchors.empty() || anchors.size() > 2)
+			return {};
+		for (const auto& id : anchors) {
+			if (!id.is_number_integer() || id.get<int64_t>() < 0 || id.get<int64_t>() > 0xFFFF)
+				return {};
+			p.anchors.push_back(id.get<int>());
+		}
+		if (p.anchors.size() == 2 && p.anchors[0] == p.anchors[1])
+			return {};
+		return p;
+	}
+
+	// The anchors if the shape still has the topology the preset was saved with, otherwise none.
+	std::vector<int> AnchorsFor(size_t vertexCount, const std::vector<nifly::Triangle>& triangles) const {
+		if (topology != TransferTopology(vertexCount, triangles))
+			return {};
+		for (int id : anchors)
+			if (static_cast<size_t>(id) >= vertexCount)
+				return {};
+		return anchors;
+	}
+
+	// Writes through a temporary file, so a failed save never loses the previous preset.
 	static bool Save(const std::filesystem::path& destination, const std::string& data) {
 		if (!Decode(data))
 			return false;
 
-		// Exclusive creation protects other writers. Never remove the destination
-		// before replacement, including when Windows denies access to a locked file.
 		auto temporary = destination;
 		temporary += "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
 #ifdef _WIN32
@@ -60,40 +142,6 @@ struct TransferPreset {
 		}
 		std::filesystem::remove(temporary, error);
 		return false;
-	}
-
-	static std::optional<TransferPreset> Decode(const std::string& data) {
-		TransferPreset p;
-		if (data.size() > 1024 * 1024)
-			return {};
-		if (data.rfind("ST1 ", 0) == 0 && data.size() <= 128) {
-			p.anchors = data;
-			return p;
-		}
-		if (data.rfind("ST2 ", 0) != 0)
-			return {};
-		auto j = nlohmann::json::parse(data.begin() + 4, data.end(), nullptr, false);
-		if (!j.is_object() || !j["source"].is_string() || !j["reference"].is_boolean() || !j["mode"].is_number_integer() || j["mode"] < 0 || j["mode"] > 2
-			|| !j["replace"].is_boolean() || !j["sliders"].is_array() || !j["anchors"].is_string())
-			return {};
-		j["source"].get_to(p.source);
-		j["reference"].get_to(p.reference);
-		j["mode"].get_to(p.mode);
-		j["replace"].get_to(p.replace);
-		if (j.contains("allowScale")) {
-			if (!j["allowScale"].is_boolean())
-				return {};
-			p.allowScale = p.mode != 0 && j["allowScale"].get<bool>();
-		}
-		j["anchors"].get_to(p.anchors);
-		if (p.source.empty() || (!p.reference && p.mode > 1) || p.anchors.size() > 128)
-			return {};
-		for (const auto& name : j["sliders"]) {
-			if (!name.is_string())
-				return {};
-			p.sliders.insert(name.get<std::string>());
-		}
-		return p;
 	}
 };
 } // namespace MeshAnalysis

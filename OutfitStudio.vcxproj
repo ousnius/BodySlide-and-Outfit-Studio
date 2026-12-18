@@ -924,6 +924,7 @@
     <ClInclude Include="src\ui\PresetSaveDialog.h" />
     <ClInclude Include="src\ui\outfitstudio\ShapeProperties.h" />
     <ClInclude Include="src\ui\outfitstudio\SliderDataDialog.h" />
+    <ClInclude Include="src\ui\outfitstudio\SliderTransferDialog.h" />
     <ClInclude Include="src\ui\outfitstudio\SliderDataImportDialog.h" />
     <ClInclude Include="src\ui\outfitstudio\AddProjectDialog.h" />
     <ClInclude Include="src\mcp\McpArgs.h" />
@@ -1125,6 +1126,7 @@
     <ClCompile Include="src\ui\PresetSaveDialog.cpp" />
     <ClCompile Include="src\ui\outfitstudio\ShapeProperties.cpp" />
     <ClCompile Include="src\ui\outfitstudio\SliderDataDialog.cpp" />
+    <ClCompile Include="src\ui\outfitstudio\SliderTransferDialog.cpp" />
     <ClCompile Include="src\ui\outfitstudio\SliderDataImportDialog.cpp" />
     <ClCompile Include="src\ui\outfitstudio\AddProjectDialog.cpp" />
     <ClCompile Include="src\mcp\McpProtocol.cpp" />

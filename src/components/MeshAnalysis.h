@@ -223,7 +223,6 @@ struct RigidMotion {
 
 // Vertex numbers are reusable only on matching indexed topology.
 uint64_t TransferTopology(size_t count, const std::vector<nifly::Triangle>& triangles);
-std::vector<int> ReadAnchorPreset(const std::string& data, size_t count, const std::vector<nifly::Triangle>& triangles);
 std::vector<int> DetectTransferAnchors(const std::vector<nifly::Vector3>& source, const std::vector<nifly::Vector3>& target, bool paired);
 bool AssignTransferParts(const std::vector<nifly::Vector3>& target,
 						 const std::vector<nifly::Triangle>& triangles,

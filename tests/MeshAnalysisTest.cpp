@@ -555,17 +555,6 @@ TEST_CASE("Automatic anchors and manual master transfer work across unrelated to
 	CHECK((motions[0].Delta({5, 1, 0}) - Vector3(-6, 4, 2)).length() < 1e-5f);
 }
 
-TEST_CASE("Anchor presets reject changed topology and invalid vertex lists", "[MeshAnalysis][Transfer]") {
-	using namespace MeshAnalysis;
-	std::vector<Triangle> tris{{0, 1, 2}};
-	auto prefix = "ST1 " + std::to_string(TransferTopology(3, tris)) + " ";
-	CHECK(ReadAnchorPreset(prefix + "0", 3, tris) == std::vector<int>{0});
-	CHECK(ReadAnchorPreset(prefix + "2 0\n", 3, tris) == std::vector<int>({2, 0}));
-	CHECK(ReadAnchorPreset(prefix + "0", 3, {{0, 2, 1}}).empty());
-	for (auto bad : {"", "0 0", "3", "-1", "0 1 2", "0 extra", "0 1 extra"})
-		CHECK(ReadAnchorPreset(prefix + bad, 3, tris).empty());
-}
-
 TEST_CASE("Transfer preserves a stationary side and rejects invalid geometry", "[MeshAnalysis][Transfer]") {
 	using namespace MeshAnalysis;
 	std::vector<Vector3> source{{-2, 0, 0}, {2, 0, 0}, {3, 0, 0}, {2, 1, 0}};
@@ -595,21 +584,33 @@ TEST_CASE("Fit review compares residual with source motion for both source types
 
 #include "components/TransferPreset.h"
 
-TEST_CASE("Transfer presets preserve settings and read legacy anchors", "[Transfer]") {
+TEST_CASE("Transfer presets round-trip their settings", "[Transfer]") {
 	using namespace MeshAnalysis;
-	const std::string legacy = "ST1 18213110940439118376 18061 18076";
-	auto old = TransferPreset::Decode(legacy);
-	REQUIRE(old);
-	CHECK(old->source.empty());
-	CHECK(old->anchors == legacy);
-	TransferPreset original{"3BA", true, 2, true, {"Breasts", "Name with spaces"}, legacy};
+	TransferPreset original{"3BA", true, 2, true, true, {"Breasts", "Name with spaces"}, 18213110940439118376ull, {18061, 18076}};
 	auto decoded = TransferPreset::Decode(original.Encode());
 	REQUIRE(decoded);
 	CHECK(decoded->Encode() == original.Encode());
+	CHECK(decoded->topology == original.topology);
+	CHECK(decoded->anchors == original.anchors);
+	// A master has no centroid fit.
 	original.reference = false;
 	CHECK_FALSE(TransferPreset::Decode(original.Encode()));
-	CHECK_FALSE(TransferPreset::Decode("ST2 {}"));
-	CHECK_FALSE(TransferPreset::Decode("ST2 {"));
+	CHECK_FALSE(TransferPreset::Decode("{}"));
+	CHECK_FALSE(TransferPreset::Decode("{"));
+	CHECK_FALSE(TransferPreset::Decode("ST1 18213110940439118376 18061 18076"));
+}
+
+TEST_CASE("Anchor presets reject changed topology and invalid vertex lists", "[MeshAnalysis][Transfer]") {
+	using namespace MeshAnalysis;
+	std::vector<Triangle> tris{{0, 1, 2}};
+	TransferPreset preset;
+	preset.topology = TransferTopology(3, tris);
+	preset.anchors = {2, 0};
+	CHECK(preset.AnchorsFor(3, tris) == std::vector<int>({2, 0}));
+	CHECK(preset.AnchorsFor(3, {{0, 2, 1}}).empty());
+	CHECK(preset.AnchorsFor(4, tris).empty());
+	preset.anchors = {3};
+	CHECK(preset.AnchorsFor(3, tris).empty());
 }
 
 #include <fstream>
@@ -628,22 +629,24 @@ TEST_CASE("Slider Transfer replaces presets without losing previous data on fail
 		std::ifstream input(path, std::ios::binary);
 		return std::string(std::istreambuf_iterator<char>(input), {});
 	};
-	TransferPreset preset{"3BA", true, 2, true, {"Breasts"}, "ST1 123 45"};
+	TransferPreset preset{"3BA", true, 2, true, true, {"Breasts"}, 123, {45}};
 	for (int i = 0; i < 10; ++i) {
-		preset.anchors = "ST1 123 " + std::to_string(45 + i);
+		preset.anchors = {45 + i};
 		REQUIRE(TransferPreset::Save(path, preset.Encode()));
 		auto loaded = TransferPreset::Decode(read());
 		REQUIRE(loaded);
 		CHECK(loaded->Encode() == preset.Encode());
 	}
-	CHECK_FALSE(TransferPreset::Save(path, "ST2 {"));
+	CHECK_FALSE(TransferPreset::Save(path, "{"));
 	CHECK(read() == preset.Encode());
 	// A file cannot replace a directory. Check cleanup after a failed rename.
 	CHECK_FALSE(TransferPreset::Save(dir, preset.Encode()));
 #ifdef _WIN32
 	FILE* locked = _wfsopen(path.c_str(), L"rb", _SH_DENYRW);
 	REQUIRE(locked);
-	const bool saved = TransferPreset::Save(path, "ST1 123 99");
+	TransferPreset other = preset;
+	other.anchors = {99};
+	const bool saved = TransferPreset::Save(path, other.Encode());
 	std::fclose(locked);
 	CHECK_FALSE(saved);
 #endif
@@ -765,12 +768,30 @@ TEST_CASE("Origin radius picking covers gaps between samples and degenerate edge
 	CHECK(OriginSegmentDistance({3, 4}, {}, {}) == Catch::Approx(5.f));
 }
 
-TEST_CASE("Preset IDs must be separate unsigned decimal tokens", "[Transfer]") {
+TEST_CASE("Preset anchors and topology must be valid values", "[Transfer]") {
 	using namespace MeshAnalysis;
-	const auto header = "ST1 " + std::to_string(TransferTopology(10, {})) + " ";
-	for (auto ids : {"3+5", "3-0", "-0", "+3", "3.5", "3 4294967296"})
-		CHECK(ReadAnchorPreset(header + ids, 10, {}).empty());
-	CHECK(ReadAnchorPreset(header + "3\t5\r\n", 10, {}) == std::vector<int>{3, 5});
+	TransferPreset preset{"Body", true, 0, false, false, {}, 123, {3, 5}};
+	const auto data = nlohmann::json::parse(preset.Encode());
+	REQUIRE(TransferPreset::Decode(data.dump()));
+	auto rejects = [&](const char* key, const nlohmann::json& value) {
+		auto changed = data;
+		changed[key] = value;
+		return !TransferPreset::Decode(changed.dump());
+	};
+	CHECK(rejects("anchors", nlohmann::json::array()));
+	CHECK(rejects("anchors", nlohmann::json::array({3, 3})));
+	CHECK(rejects("anchors", nlohmann::json::array({1, 2, 3})));
+	CHECK(rejects("anchors", nlohmann::json::array({-1})));
+	CHECK(rejects("anchors", nlohmann::json::array({3.5})));
+	CHECK(rejects("anchors", nlohmann::json::array({"3"})));
+	CHECK(rejects("anchors", nlohmann::json::array({65536})));
+	CHECK(rejects("topology", 123));
+	CHECK(rejects("topology", "-1"));
+	CHECK(rejects("topology", "12a"));
+	CHECK(rejects("topology", "99999999999999999999"));
+	CHECK(rejects("version", 2));
+	CHECK(rejects("mode", 3));
+	CHECK(rejects("sliders", nlohmann::json::array({1})));
 }
 
 TEST_CASE("A transfer reuses topology but chooses a fresh patch per slider", "[MeshAnalysis][Transfer]") {
@@ -869,20 +890,17 @@ TEST_CASE("Uniform transfer scaling is optional and preserves the fitted pivot",
 	}
 }
 
-TEST_CASE("Transfer scaling defaults off for older presets", "[Transfer]") {
+TEST_CASE("Preset scaling needs a mode that rotates", "[Transfer]") {
 	using namespace MeshAnalysis;
-	TransferPreset preset{"Body", true, 1, false, {"Size"}, "ST1 123 0"};
-	preset.allowScale = true;
+	TransferPreset preset{"Body", true, 1, true, false, {"Size"}, 123, {0}};
 	auto decoded = TransferPreset::Decode(preset.Encode());
 	REQUIRE(decoded);
 	CHECK(decoded->allowScale);
-	auto data = nlohmann::json::parse(preset.Encode().substr(4));
-	data.erase("allowScale");
-	decoded = TransferPreset::Decode("ST2 " + data.dump());
-	REQUIRE(decoded);
-	CHECK_FALSE(decoded->allowScale);
+	auto data = nlohmann::json::parse(preset.Encode());
 	data["allowScale"] = "false";
-	CHECK_FALSE(TransferPreset::Decode("ST2 " + data.dump()));
+	CHECK_FALSE(TransferPreset::Decode(data.dump()));
+	data.erase("allowScale");
+	CHECK_FALSE(TransferPreset::Decode(data.dump()));
 	preset.mode = 0;
 	decoded = TransferPreset::Decode(preset.Encode());
 	REQUIRE(decoded);

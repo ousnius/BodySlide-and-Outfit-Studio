@@ -11,12 +11,10 @@ See the included LICENSE file
 #include <algorithm>
 #include <array>
 #include <cfloat>
-#include <charconv>
 #include <cmath>
 #include <functional>
 #include <map>
 #include <set>
-#include <sstream>
 #include <unordered_set>
 
 using namespace nifly;
@@ -884,24 +882,6 @@ uint64_t TransferTopology(size_t count, const std::vector<Triangle>& triangles) 
 		for (auto v : {t.p1, t.p2, t.p3})
 			hash = (hash ^ v) * 1099511628211ULL;
 	return hash;
-}
-
-std::vector<int> ReadAnchorPreset(const std::string& data, size_t count, const std::vector<Triangle>& triangles) {
-	std::istringstream input(data);
-	std::string version, hash;
-	if (!(input >> version >> hash) || version != "ST1" || hash != std::to_string(TransferTopology(count, triangles)))
-		return {};
-	std::vector<int> ids;
-	std::string token;
-	while (input >> token) {
-		int id;
-		const auto end = token.data() + token.size();
-		const auto parsed = std::from_chars(token.data(), end, id);
-		if (token.front() == '-' || parsed.ec != std::errc{} || parsed.ptr != end || size_t(id) >= count || ids.size() >= 2 || (!ids.empty() && id == ids.front()))
-			return {};
-		ids.push_back(id);
-	}
-	return ids;
 }
 
 std::vector<int> DetectTransferAnchors(const std::vector<Vector3>& source, const std::vector<Vector3>& target, bool paired) {
