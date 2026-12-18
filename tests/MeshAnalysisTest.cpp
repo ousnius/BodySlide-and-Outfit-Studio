@@ -496,3 +496,21 @@ TEST_CASE("Weights are limited and normalized", "[MeshAnalysis]") {
 	std::vector<float> fine = {0.5f, 0.5f};
 	CHECK_FALSE(MeshAnalysis::LimitWeights(fine, 4, 0.01f));
 }
+
+#include "render/CursorDepth.h"
+
+TEST_CASE("Cursor depth favors the front mesh even when its vertices are farther away", "[Cursor]") {
+	const Vector3 eye{0, 0, 5};
+	const Vector3 front[] = {{-10, -10, 1}, {10, -10, 1}, {0, 10, 1}};
+	const Vector3 back[] = {{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}};
+	Triangle face{0, 1, 2};
+	Vector3 nearHit, farHit;
+	REQUIRE(face.IntersectRay(front, eye, {0, 0, -1}, nullptr, &nearHit));
+	REQUIRE(face.IntersectRay(back, eye, {0, 0, -1}, nullptr, &farHit));
+	REQUIRE(front[2].DistanceTo(eye) > back[2].DistanceTo(eye));
+	CursorDepth frontFirst, backFirst;
+	CHECK(frontFirst.Accept(eye, nearHit));
+	CHECK_FALSE(frontFirst.Accept(eye, farHit));
+	CHECK(backFirst.Accept(eye, farHit));
+	CHECK(backFirst.Accept(eye, nearHit));
+}

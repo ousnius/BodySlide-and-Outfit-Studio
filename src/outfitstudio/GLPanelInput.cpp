@@ -306,7 +306,10 @@ void wxGLPanel::OnMouseMove(wxMouseEvent& event) {
 
 	if (lbuttonDown || isMovingVertex || isSlidingEdge) {
 		isLDragging = true;
-		if (isPhysicsGrabbing) {
+		if (rejectedTransform) {
+			// A click on a disabled handle must not pan the viewport.
+		}
+		else if (isPhysicsGrabbing) {
 			UpdatePhysicsGrab(event.GetPosition());
 		}
 		else if (isTransforming) {
@@ -466,6 +469,7 @@ void wxGLPanel::OnLeftDown(wxMouseEvent& event) {
 		CaptureMouse();
 
 	lbuttonDown = true;
+	rejectedTransform = false;
 
 	// No tool may start editing while an animation plays; the click still falls
 	// through to camera navigation.
@@ -484,9 +488,10 @@ void wxGLPanel::OnLeftDown(wxMouseEvent& event) {
 	}
 
 	if (transformMode) {
-		bool meshHit = StartTransform(event.GetPosition());
-		if (meshHit) {
-			isTransforming = true;
+		const auto result = StartTransform(event.GetPosition());
+		if (result != TransformStart::Miss) {
+			isTransforming = result == TransformStart::Started;
+			rejectedTransform = result == TransformStart::Rejected;
 			SetHoverBone(std::string());
 			return;
 		}
@@ -574,12 +579,20 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 	if (GetCapture() == this)
 		ReleaseMouse();
 
+	if (rejectedTransform) {
+		rejectedTransform = false;
+		lbuttonDown = false;
+		isLDragging = false;
+		gls.RenderOneFrame();
+		return;
+	}
+
 	// OnLeftDown bails out during playback, so none of the edit states below can
 	// be set; only the click-to-select path would still run, and it would pick
 	// against the mesh BVHs that playback leaves stale.
 	const bool playing = os && os->animation->IsPlaying();
 
-	if (!playing && !isLDragging && !isPainting && !isPhysicsGrabbing && !isPickingBone && activeTool == ToolID::Select) {
+	if (!playing && !isLDragging && !isTransforming && !isPainting && !isPhysicsGrabbing && !isPickingBone && activeTool == ToolID::Select) {
 		int x, y;
 		event.GetPosition(&x, &y);
 
@@ -645,6 +658,10 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 }
 
 void wxGLPanel::OnCaptureLost(wxMouseCaptureLostEvent& WXUNUSED(event)) {
+	if (rejectedTransform) {
+		rejectedTransform = false;
+		lbuttonDown = false;
+	}
 	if (isPhysicsGrabbing)
 		EndPhysicsGrab();
 

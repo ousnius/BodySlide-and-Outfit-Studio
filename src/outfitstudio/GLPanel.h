@@ -95,7 +95,8 @@ public:
 	void UpdateBrushStroke(const wxPoint& screenPos);
 	void EndBrushStroke();
 
-	bool StartTransform(const wxPoint& screenPos);
+	enum class TransformStart { Miss, Rejected, Started };
+	TransformStart StartTransform(const wxPoint& screenPos);
 	void UpdateTransform(const wxPoint& screenPos);
 	void EndTransform();
 
@@ -447,6 +448,7 @@ private:
 	ToolID lastTool = ToolID::Select;
 	bool isPainting = false;
 	bool isTransforming = false;
+	bool rejectedTransform = false;
 	bool isMovingPivot = false;
 	bool isSelecting = false;
 	bool isPickingVertex = false;

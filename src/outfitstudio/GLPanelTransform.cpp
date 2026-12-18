@@ -17,88 +17,48 @@ See the included LICENSE file
 
 using namespace nifly;
 
-bool wxGLPanel::StartTransform(const wxPoint& screenPos) {
+wxGLPanel::TransformStart wxGLPanel::StartTransform(const wxPoint& screenPos) {
 	TweakPickInfo tpi;
-	Mesh* hitMesh;
+	Mesh* hitMesh = nullptr;
 	bool hit = gls.CollideOverlay(screenPos.x, screenPos.y, tpi.origin, tpi.normal, &hitMesh);
-	if (!hit)
-		return false;
-
-	if (!os->CheckEditableState())
-		return false;
+	if (!hit || !hitMesh
+		|| (hitMesh != XMoveMesh && hitMesh != YMoveMesh && hitMesh != ZMoveMesh && hitMesh != XRotateMesh && hitMesh != YRotateMesh && hitMesh != ZRotateMesh
+			&& hitMesh != XScaleMesh && hitMesh != YScaleMesh && hitMesh != ZScaleMesh && hitMesh != ScaleUniformMesh))
+		return TransformStart::Miss;
 
 	tpi.center = xformCenter;
 	xformCenterInitial = xformCenter;
 
 	std::string mname = hitMesh->shapeName;
-	if (mname.find("Move") != std::string::npos) {
-		translateBrush.SetXFormType(0);
-		switch (mname[0]) {
-			case 'X':
-				tpi.view = Vector3(1.0f, 0.0f, 0.0f);
-				tpi.normal = Vector3(0.0f, 0.0f, 1.0f);
-				break;
-			case 'Y':
-				tpi.view = Vector3(0.0f, 1.0f, 0.0f);
-				tpi.normal = Vector3(0.0f, 0.0f, 1.0f);
-				break;
-			case 'Z':
-				tpi.view = Vector3(0.0f, 0.0f, 1.0f);
-				tpi.normal = Vector3(1.0f, 0.0f, 0.0f);
-				break;
-		}
-	}
-	else if (mname.find("Rotate") != std::string::npos) {
-		translateBrush.SetXFormType(1);
-		switch (mname[0]) {
-			case 'X':
-				gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, Vector3(1.0f, 0.0f, 0.0f), tpi.center.x);
-				//tpi.view = Vector3(0.0f, 1.0f, 0.0f);
-				tpi.normal = Vector3(1.0f, 0.0f, 0.0f);
-				break;
-			case 'Y':
-				gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, Vector3(0.0f, 1.0f, 0.0f), tpi.center.y);
-				//tpi.view = Vector3(-1.0f, 0.0f, 0.0f);
-				tpi.normal = Vector3(0.0f, 1.0f, 0.0f);
-				break;
-			case 'Z':
-				gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, Vector3(0.0f, 0.0f, 1.0f), tpi.center.z);
-				//tpi.view = Vector3(-1.0f, 0.0f, 0.0f);
-				tpi.normal = Vector3(0.0f, 0.0f, 1.0f);
-				break;
-		}
-	}
-	else if (mname.find("Scale") != std::string::npos) {
-		if (mname.find("Uniform") == std::string::npos) {
-			translateBrush.SetXFormType(2);
-			switch (mname[0]) {
-				case 'X':
-					tpi.view = Vector3(1.0f, 0.0f, 0.0f);
-					tpi.normal = Vector3(0.0f, 0.0f, 1.0f);
-					break;
-				case 'Y':
-					tpi.view = Vector3(0.0f, 1.0f, 0.0f);
-					tpi.normal = Vector3(0.0f, 0.0f, 1.0f);
-					break;
-				case 'Z':
-					tpi.view = Vector3(0.0f, 0.0f, 1.0f);
-					tpi.normal = Vector3(1.0f, 0.0f, 0.0f);
-					break;
-			}
-		}
-		else {
-			translateBrush.SetXFormType(3);
-			gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, Vector3(1.0f, 0.0f, 0.0f), tpi.center.x);
-			gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, Vector3(0.0f, 1.0f, 0.0f), tpi.center.y);
-			gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, Vector3(0.0f, 0.0f, 1.0f), tpi.center.z);
-			tpi.normal = Vector3(0.0f, 0.0f, 1.0f);
-		}
-	}
+	const bool uniform = hitMesh == ScaleUniformMesh;
+	const bool rotate = hitMesh == XRotateMesh || hitMesh == YRotateMesh || hitMesh == ZRotateMesh;
+	const bool move = hitMesh == XMoveMesh || hitMesh == YMoveMesh || hitMesh == ZMoveMesh;
+	translateBrush.SetXFormType(uniform ? 3 : rotate ? 1 : move ? 0 : 2);
+	tpi.view = Vector3(mname[0] == 'X', mname[0] == 'Y', mname[0] == 'Z');
+	const Vector3 axis = tpi.view;
+	Vector3 ray, nearPoint;
+	gls.GetPickRay(screenPos.x, screenPos.y, nullptr, ray, nearPoint);
+	// Use a plane containing the chosen axis for translation and axis scaling.
+	// Legacy uniform scaling measures the drag in the model XY plane.
+	if (uniform)
+		tpi.normal = Vector3(0, 0, 1);
 	else
-		return false;
+		tpi.normal = rotate ? axis : ray - axis * ray.dot(axis);
+	if (tpi.normal.length() <= EPSILON)
+		return TransformStart::Rejected;
+	tpi.normal /= tpi.normal.length();
+	if (!gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, tpi.normal, tpi.center.dot(tpi.normal)) || (rotate && (tpi.origin - tpi.center).length() <= EPSILON))
+		return TransformStart::Rejected;
 
 	if (!nodesMode && !bonesMode) {
-		activeStroke = std::make_unique<TweakStroke>(gls.GetActiveMeshes(), &translateBrush, *os->editor.undoHistory.PushState());
+		const auto activeMeshes = gls.GetActiveMeshes();
+		if (activeMeshes.empty())
+			return TransformStart::Rejected;
+
+		// Localizing linked slider data is a write. Validate the handle first.
+		if (!os->CheckEditableState(true))
+			return TransformStart::Rejected;
+		activeStroke = std::make_unique<TweakStroke>(activeMeshes, &translateBrush, *os->editor.undoHistory.PushState());
 
 		if (os->editor.bEditSlider) {
 			activeStroke->usp.sliderName = os->editor.activeSlider;
@@ -118,8 +78,8 @@ bool wxGLPanel::StartTransform(const wxPoint& screenPos) {
 		// to modify any mesh vertices through a brush -- we change the
 		// bone's local transform and let skinning update the meshes.
 		const std::string activeBone = os->GetActiveBone();
-		if (activeBone.empty())
-			return false;
+		if (activeBone.empty() || !os->CheckEditableState())
+			return TransformStart::Rejected;
 
 		// Only translate and rotate are supported for bones/nodes.
 		if (mname.find("Move") != std::string::npos)
@@ -127,7 +87,7 @@ bool wxGLPanel::StartTransform(const wxPoint& screenPos) {
 		else if (mname.find("Rotate") != std::string::npos)
 			boneXformType = 1;
 		else
-			return false;
+			return TransformStart::Rejected;
 
 		boneXformPickStart = tpi.origin;
 		boneXformPlaneNormalModel = tpi.normal;
@@ -173,11 +133,11 @@ bool wxGLPanel::StartTransform(const wxPoint& screenPos) {
 				}
 				else {
 					// No AnimBone and no NiNode -- nothing to edit.
-					return false;
+					return TransformStart::Rejected;
 				}
 			}
 			else
-				return false;
+				return TransformStart::Rejected;
 
 			// Push an undo state.  nodeEndXformToParent is filled in in
 			// EndTransform; until then it equals nodeStartXformToParent.
@@ -200,7 +160,7 @@ bool wxGLPanel::StartTransform(const wxPoint& screenPos) {
 	ZScaleMesh->bVisible = false;
 	ScaleUniformMesh->bVisible = false;
 	hitMesh->bVisible = true;
-	return true;
+	return TransformStart::Started;
 }
 
 void wxGLPanel::UpdateTransform(const wxPoint& screenPos) {
@@ -210,7 +170,8 @@ void wxGLPanel::UpdateTransform(const wxPoint& screenPos) {
 
 	if (!nodesMode && !bonesMode) {
 		translateBrush.GetWorkingPlane(pn, pd);
-		gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, pn, pd);
+		if (!gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, pn, pd))
+			return;
 		activeStroke->updateStroke(tpi);
 		ShowTransformTool();
 		return;
@@ -225,7 +186,8 @@ void wxGLPanel::UpdateTransform(const wxPoint& screenPos) {
 	}
 
 	// Intersect the mouse ray with the pick plane captured in StartTransform.
-	gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, boneXformPlaneNormalModel, boneXformPlaneDist);
+	if (!gls.CollidePlane(screenPos.x, screenPos.y, tpi.origin, boneXformPlaneNormalModel, boneXformPlaneDist))
+		return;
 
 	if (boneXformPoseMode) {
 		AnimBone* bPtr = os->skeleton.GetBonePtr(activeBone);
