@@ -963,27 +963,21 @@ int BodySlideApp::BuildListBodies(
 	if (conformAddOnSliders)
 		EnsurePreviewSkeleton();
 
-	// Progress of the build threads, shown by the main thread
-	int pendingProgValue = -1;
-	wxString pendingProgMsg;
+	auto progressMessage = [&](size_t outfitIndex) {
+		return wxString::Format(_("Processing '%s' (%d of %d)..."), wxString::FromUTF8(outfitList[outfitIndex]), (int)outfitIndex + 1, (int)outfitList.size());
+	};
 
-	auto buildOutfit = [&](const std::string& outfit) {
-		int processedCount = ++count;
-		wxString progMsg = wxString::Format(_("Processing '%s' (%d of %d)..."), wxString::FromUTF8(outfit), processedCount, (int)outfitList.size());
-		{
-			std::lock_guard<std::mutex> lock(batchBuildMutex);
-			// Only the main thread may touch the progress dialog. GTK isn't thread-safe and crashes at random when
-			// a build thread updates it. The build threads store the progress and the wait loop below shows it.
-			if (wxThread::IsMain()) {
-				progWnd.Update((int)(processedCount * progstep) - 1, progMsg);
-				progWnd.Fit();
-			}
-			else {
-				pendingProgValue = (int)(processedCount * progstep) - 1;
-				pendingProgMsg = progMsg;
-			}
-			wxLogMessage(progMsg);
-		}
+	// Only the main thread may touch the progress dialog. GTK isn't thread-safe and crashes at random when a build
+	// thread updates it. The build threads only count the outfits they start and the main thread shows the progress.
+	auto showProgress = [&](int startedCount) {
+		progWnd.Update((int)(startedCount * progstep) - 1, progressMessage(startedCount - 1));
+		progWnd.Fit();
+	};
+
+	auto buildOutfit = [&](size_t outfitIndex) {
+		const std::string& outfit = outfitList[outfitIndex];
+		++count;
+		wxLogMessage("%s", progressMessage(outfitIndex));
 
 		/* Load set */
 		if (outfitNameSource.find(outfit) == outfitNameSource.end()) {
@@ -1323,19 +1317,18 @@ int BodySlideApp::BuildListBodies(
 		std::thread buildTask([&] {
 			ParallelForDynamic(outfitList.size(), 1, 1, [&](size_t startIndex, size_t endIndex) {
 				for (size_t outfitIndex = startIndex; outfitIndex < endIndex; outfitIndex++)
-					buildOutfit(outfitList[outfitIndex]);
+					buildOutfit(outfitIndex);
 			});
 			buildDone = true;
 		});
 
+		// The outfits are handed out in list order, so the count of started outfits also names the latest one
+		int shownCount = 0;
 		while (!buildDone) {
-			{
-				std::lock_guard<std::mutex> lock(batchBuildMutex);
-				if (pendingProgValue >= 0) {
-					progWnd.Update(pendingProgValue, pendingProgMsg);
-					progWnd.Fit();
-					pendingProgValue = -1;
-				}
+			int startedCount = count;
+			if (startedCount != shownCount) {
+				showProgress(startedCount);
+				shownCount = startedCount;
 			}
 
 			Yield();
@@ -1345,8 +1338,10 @@ int BodySlideApp::BuildListBodies(
 		buildTask.join();
 	}
 	else {
-		for (auto& outfit : outfitList)
-			buildOutfit(outfit);
+		for (size_t outfitIndex = 0; outfitIndex < outfitList.size(); outfitIndex++) {
+			showProgress((int)outfitIndex + 1);
+			buildOutfit(outfitIndex);
+		}
 	}
 
 	progWnd.Update(1000);
