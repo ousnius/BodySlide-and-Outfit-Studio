@@ -100,6 +100,14 @@ wxBEGIN_EVENT_TABLE(OutfitStudioFrame, wxFrame)
 	EVT_CLOSE(OutfitStudioFrame::OnClose)
 	EVT_MENU(XRCID("fileExit"), OutfitStudioFrame::OnExit)
 	EVT_MENU(XRCID("fileAbout"), OutfitStudioFrame::OnAbout)
+	EVT_MENU(XRCID("editPivotAnchors"), OutfitStudioFrame::OnEditPivotAnchors)
+	EVT_MENU(XRCID("editClearPivotAnchors"), OutfitStudioFrame::OnClearPivotAnchors)
+	EVT_MENU(XRCID("btnEditPivotAnchors"), OutfitStudioFrame::OnEditPivotAnchors)
+	EVT_MENU(XRCID("btnClearPivotAnchors"), OutfitStudioFrame::OnClearPivotAnchors)
+	EVT_MENU(XRCID("editGizmoXMirror"), OutfitStudioFrame::OnGizmoOption)
+	EVT_MENU(XRCID("editIndividualOrigins"), OutfitStudioFrame::OnGizmoOption)
+	EVT_MENU(XRCID("editNormalOrientation"), OutfitStudioFrame::OnGizmoOption)
+	EVT_MENU(XRCID("editShowOriginAxes"), OutfitStudioFrame::OnGizmoOption)
 
 	EVT_MENU(wxID_ANY, OutfitStudioFrame::OnMenuItem)
 	EVT_MENU(XRCID("packProjects"), OutfitStudioFrame::OnPackProjects)
@@ -192,6 +200,7 @@ wxBEGIN_EVENT_TABLE(OutfitStudioFrame, wxFrame)
 	EVT_MENU(XRCID("sliderNewCombined"), OutfitStudioFrame::OnNewCombinedSlider)
 	EVT_MENU(XRCID("sliderClone"), OutfitStudioFrame::OnSliderClone)
 	EVT_MENU(XRCID("sliderNegate"), OutfitStudioFrame::OnSliderNegate)
+	EVT_MENU(XRCID("sliderTransfer"), OutfitStudioFrame::OnSliderTransfer)
 	EVT_MENU(XRCID("sliderRigidify"), OutfitStudioFrame::OnSliderRigidify)
 	EVT_MENU(XRCID("sliderMask"), OutfitStudioFrame::OnMaskAffected)
 	EVT_MENU(XRCID("sliderClear"), OutfitStudioFrame::OnClearSlider)
@@ -209,6 +218,7 @@ wxBEGIN_EVENT_TABLE(OutfitStudioFrame, wxFrame)
 	EVT_MENU(XRCID("btnEdgeSlide"), OutfitStudioFrame::OnToolOptionEdgeSlide)
 
 	EVT_MENU(XRCID("btnSelect"), OutfitStudioFrame::OnSelectTool)
+	EVT_MENU(XRCID("btnOriginRadius"), OutfitStudioFrame::OnSelectTool)
 	EVT_MENU(XRCID("btnTransform"), OutfitStudioFrame::OnSelectTool)
 	EVT_MENU(XRCID("btnPivot"), OutfitStudioFrame::OnSelectTool)
 	EVT_MENU(XRCID("btnVertexEdit"), OutfitStudioFrame::OnSelectTool)
@@ -608,6 +618,7 @@ OutfitStudioFrame::OutfitStudioFrame(const wxPoint& pos, const wxSize& size) {
 	if (leftPanel) {
 		glView = new wxGLPanel(leftPanel, wxDefaultSize, GLSurface::GetGLAttribs());
 		glView->SetNotifyWindow(this);
+		UpdatePivotAnchorTools(false, false);
 		glView->SetColorsVisible(menuBar->IsChecked(XRCID("btnEnableVertexColors")));
 
 		float brushSize = OutfitStudioConfig.GetFloatValue("BrushSettings.brushsize");
@@ -1085,6 +1096,7 @@ std::string OutfitStudioFrame::GetBusyReason() {
 }
 
 void OutfitStudioFrame::RestoreEditSnapshot(const EditSnapshot& snapshot) {
+	glView->ClearAttachedPivot();
 	if (editor.bEditSlider)
 		ExitSliderEdit();
 

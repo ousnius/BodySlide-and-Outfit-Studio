@@ -386,6 +386,28 @@ void Mesh::BuildEdgeList() {
 	}
 }
 
+Vector3 Mesh::LiveVertexNormal(int vertex) {
+	Vector3 normal;
+	if (!verts || !tris || vertex < 0 || vertex >= nVerts)
+		return normal;
+	if (!vertEdges)
+		BuildEdgeList();
+
+	// MakeEdges emits three consecutive edges per triangle. Both edges at
+	// this vertex refer to the same face, which must contribute only once.
+	int last = -1;
+	for (int edge : vertEdges[vertex]) {
+		const int face = edge / 3;
+		if (face == last)
+			continue;
+		last = face;
+		const auto& tri = tris[face];
+		if (tri.p1 < nVerts && tri.p2 < nVerts && tri.p3 < nVerts)
+			normal += tri.trinormal(verts.get());
+	}
+	return normal;
+}
+
 void Mesh::QueueUpdate(const UpdateType& type) {
 	queueUpdate[type] = true;
 }
@@ -995,4 +1017,22 @@ void Mesh::ConnectedPointsInTwoSpheres(const Vector3& center1, const Vector3& ce
 			}
 		}
 	}
+}
+
+
+// CPU-only model-space centroid calculation shared by the viewport pivot and tests.
+bool CalculateMeshVertexAnchorCentroid(const std::vector<MeshVertexAnchorRef>& anchors, Vector3& center) {
+	if (anchors.empty())
+		return false;
+
+	Vector3 total;
+	for (const auto& anchor : anchors) {
+		if (!anchor.mesh || !anchor.mesh->verts || anchor.vertexIndex < 0 || anchor.vertexIndex >= anchor.mesh->nVerts)
+			return false;
+
+		total += anchor.mesh->TransformPosMeshToModel(anchor.mesh->verts[anchor.vertexIndex]);
+	}
+
+	center = total / static_cast<float>(anchors.size());
+	return true;
 }

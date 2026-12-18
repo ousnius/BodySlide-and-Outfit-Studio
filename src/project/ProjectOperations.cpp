@@ -6,6 +6,7 @@ See the included LICENSE file
 #include "ProjectOperations.h"
 #include "components/ClippingFixer.h"
 #include "components/MaskOps.h"
+#include "components/StarfieldSpace.h"
 #include "components/WeightNorm.h"
 
 #include <algorithm>
@@ -180,11 +181,8 @@ RefreshFlags ProjectOperations::ApplyShapeEdits(UndoStateProject& usp, bool bIsU
 	if (!usp.sliderName.empty()) {
 		float sliderscale = 1 / usp.sliderscale;
 		for (auto& uss : usp.usss) {
-			Mesh* m = GetMesh(uss.shapeName);
-			if (!m)
-				continue;
-
-			auto shape = project.GetWorkNif()->FindBlockByName<NiShape>(m->shapeName);
+			// Rest-space slider edits belong to the project even when no viewport mesh exists.
+			auto shape = project.GetWorkNif()->FindBlockByName<NiShape>(uss.shapeName);
 			if (!shape)
 				continue;
 
@@ -329,6 +327,144 @@ void ProjectOperations::GetNormalizeBones(std::vector<std::string>* normBones, s
 				notNormBones->push_back(boneName);
 		}
 	}
+}
+
+bool ProjectOperations::GetTransferGeometry(NiShape* shape, std::vector<Vector3>& points, MatTransform& toGlobal) {
+	points.clear();
+	auto* nif = project.GetWorkNif();
+	if (!shape || !nif->GetVertsForShape(shape, points) || points.empty() || points.size() != shape->GetNumVertices()) {
+		points.clear();
+		return false;
+	}
+	toGlobal = ShapeToGlobalForConform(project.GetWorkAnim()->GetTransformShapeToGlobal(shape), shape->IsSkinned(), nif->GetHeader().GetVersion().IsSF());
+	for (auto& point : points)
+		point = toGlobal.ApplyTransform(point);
+	return true;
+}
+
+OpResult ProjectOperations::ValidateTransferWrites(const std::vector<SliderTransferBatch>& plan, const std::vector<SliderTransferTarget>& targets) {
+	// Automorph indexes both the alias and the stored data by string. Different
+	// pairs such as Ring + 2Size and Ring2 + Size can resolve to the same key.
+	// Recheck target ownership on Apply and replay too. An imported shape
+	// can begin sharing the same morph target after the transfer was made.
+	auto targetName = [&](NiShape* shape) {
+		const auto& name = shape->name.get();
+		auto target = project.activeSet.ShapeToTarget(name);
+		return target.empty() ? name : target;
+	};
+	std::map<std::string, size_t> usage;
+	for (auto* shape : project.GetWorkNif()->GetShapes())
+		++usage[targetName(shape)];
+
+	using Owner = std::pair<std::string, std::string>;
+	std::map<std::string, Owner> aliases, storage;
+	for (const auto& batch : plan) {
+		size_t index;
+		if (!project.SliderIndexFromName(batch.name, index) || project.SliderUV(index) || project.SliderZap(index) || project.SliderClamp(index) || project.SliderToggle(index))
+			return OpResult::Fail("Invalid position slider: " + batch.name);
+		for (const auto& match : batch.targets) {
+			if (match.index >= targets.size())
+				return OpResult::Fail("Invalid transfer target.");
+			auto* shape = targets[match.index].shape;
+			if (!shape || project.IsBaseShape(shape))
+				return OpResult::Fail("Invalid transfer shape.");
+			const auto target = targetName(shape);
+			if (usage[target] != 1)
+				return OpResult::Fail("Transfer requires a unique morph target: " + target);
+			const Owner owner{target, batch.name};
+			const auto alias = target + batch.name;
+			auto key = project.activeSet[index].TargetDataName(target);
+			if (key.empty())
+				key = alias;
+			if (aliases.emplace(alias, owner).first->second != owner || storage.emplace(key, owner).first->second != owner
+				|| project.morpher.ResultDataName(target, batch.name) != key || !project.morpher.CanWriteResult(key, target))
+				return OpResult::Fail("Conflicting slider data name: " + key);
+		}
+	}
+	for (size_t i = 0; i < project.SliderCount(); ++i) {
+		const auto& slider = project.activeSet[i];
+		for (const auto& file : slider.dataFiles) {
+			const Owner owner{file.targetName, slider.name};
+			auto alias = aliases.find(file.targetName + slider.name);
+			auto key = storage.find(file.dataName);
+			if ((alias != aliases.end() && alias->second != owner) || (key != storage.end() && key->second != owner))
+				return OpResult::Fail("Transfer would conflict with existing slider data: " + file.dataName);
+		}
+	}
+	return {};
+}
+
+bool ProjectOperations::CalculateSliderTransfer(const SliderTransferBatch& batch,
+												const SliderTransferTarget& target,
+												bool replace,
+												SliderTransferBatch::Match& match,
+												std::unordered_map<uint16_t, Vector3>* changes) {
+	if (!target.shape || (!replace && project.SliderDataIsExternal(batch.name, target.shape)))
+		return false;
+	std::vector<Vector3> previous;
+	if (!GetSliderDeltas(target.shape, batch.name, previous).ok)
+		return false;
+	return MeshAnalysis::TransferChanges(target.points, target.groups, batch.motions, target.toLocal, previous, replace, match.rms, match.clearedGroups, changes);
+}
+
+OpResult ProjectOperations::ApplySliderTransfer(const SliderTransferBatch& batch, const std::vector<SliderTransferTarget>& targets, bool replace, UndoStateProject& usp) {
+	OpResult result;
+	// Targets written before a failure stay written and in the undo step, so the refresh is kept.
+	auto fail = [&result](const std::string& message) {
+		OpResult failed = OpResult::Fail(message);
+		failed.refresh = result.refresh;
+		return failed;
+	};
+
+	for (const auto& match : batch.targets) {
+		if (match.index >= targets.size() || !targets[match.index].shape)
+			return fail("Invalid transfer target.");
+
+		// Recalculate: the morph may have changed since the analysis.
+		const auto& target = targets[match.index];
+		const std::string shapeName = target.shape->name.get();
+		SliderTransferBatch::Match current{match.index, 0, {}};
+		std::unordered_map<uint16_t, Vector3> changes;
+		if (!CalculateSliderTransfer(batch, target, replace, current, &changes) || current.clearedGroups != match.clearedGroups)
+			return fail("The morph of '" + batch.name + "' on '" + shapeName + "' changed since the analysis.");
+
+		if (project.SliderDataIsExternal(batch.name, target.shape) && project.EnsureSliderDataLocal(batch.name, target.shape).empty())
+			return fail("Could not make the linked data of '" + batch.name + "' on '" + shapeName + "' local.");
+
+		OpResult changed = ChangeSliderDeltas(target.shape, batch.name, changes, usp);
+		if (!changed.ok)
+			return fail(changed.error);
+		result.refresh |= changed.refresh;
+	}
+	return result;
+}
+
+TransferStatus ProjectOperations::PlanSliderTransfer(NiShape* source,
+													 MeshAnalysis::TransferSource& geometry,
+													 const MatTransform& toGlobal,
+													 MeshAnalysis::TransferMode mode,
+													 const std::vector<SliderTransferTarget>& targets,
+													 bool replace,
+													 SliderTransferBatch& batch) {
+	batch.targets.clear();
+	batch.motions.clear();
+	batch.needsReview = false;
+	std::vector<Vector3> delta;
+	if (!GetSliderDeltas(source, batch.name, delta).ok)
+		return TransferStatus::ReadError;
+	for (auto& d : delta)
+		d = toGlobal.ApplyTransformToDiff(d);
+	if (std::all_of(delta.begin(), delta.end(), [](const Vector3& d) { return d.IsZero(true); }))
+		return TransferStatus::Stationary;
+	if (!geometry.Fit(delta, mode, batch.motions))
+		return TransferStatus::FitError;
+	batch.needsReview = std::any_of(batch.motions.begin(), batch.motions.end(), [](const MeshAnalysis::RigidMotion& m) { return m.fit.NeedsReview(); });
+	for (size_t j = 0; j < targets.size(); ++j) {
+		SliderTransferBatch::Match match{j, 0, {}};
+		if (CalculateSliderTransfer(batch, targets[j], replace, match))
+			batch.targets.push_back(std::move(match));
+	}
+	return TransferStatus::Ready;
 }
 
 OpResult ProjectOperations::ChangeSliderDeltas(NiShape* shape, const std::string& sliderName, const std::unordered_map<uint16_t, Vector3>& changes, UndoStateProject& usp) {

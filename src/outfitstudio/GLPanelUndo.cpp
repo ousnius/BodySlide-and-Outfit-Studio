@@ -57,6 +57,11 @@ void wxGLPanel::ApplyUndoState(UndoStateProject* usp, bool bUndo, bool bRender) 
 		case UndoType::BoneEdit: ApplyUndoBoneEdit(usp, bUndo); break;
 	}
 
+	if (usp->undoType == UndoType::VertexPosition || usp->undoType == UndoType::Mirror) {
+		for (const auto& uss : usp->usss)
+			MarkAttachedPivotDirty(uss.shapeName);
+	}
+
 	if (bRender) {
 		if (transformMode)
 			ShowTransformTool();
