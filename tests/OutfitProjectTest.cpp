@@ -2242,14 +2242,18 @@ TEST_CASE("Duplicated Starfield shapes get their own mesh file once they differ"
 }
 
 TEST_CASE("Gizmo rotation follows one model-space arc across transformed meshes", "[Gizmo]") {
-	Mesh translated, rotated;
-	nifly::MatTransform first, second;
+	Mesh translated, rotated, mirrored;
+	nifly::MatTransform first, second, third;
 	first.translation = {10, 0, 0};
 	second.translation = {0, 20, 0};
 	second.rotation = nifly::RotVecToMat({1.5707963f, 0, 0});
 	second.scale = 2;
+	// A reflection reverses the sense of a rotation expressed in mesh space.
+	third.translation = {0, 0, 5};
+	third.rotation = nifly::Matrix3(-1, 0, 0, 0, 1, 0, 0, 0, 1);
 	translated.SetXformMeshToModel(first);
 	rotated.SetXformMeshToModel(second);
+	mirrored.SetXformMeshToModel(third);
 
 	TweakPickInfo start{}, end{};
 	start.center = {10, 0, 0};
@@ -2261,7 +2265,7 @@ TEST_CASE("Gizmo rotation follows one model-space arc across transformed meshes"
 		end.origin.y = -1;
 	}
 
-	const std::vector<Mesh*> meshes{&translated, &rotated};
+	const std::vector<Mesh*> meshes{&translated, &rotated, &mirrored};
 	for (auto* mesh : meshes) {
 		mesh->nVerts = 3;
 		mesh->verts = std::make_unique<Vector3[]>(3);

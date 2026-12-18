@@ -1203,8 +1203,8 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 		return;
 	}
 
-	// The gizmo axes are model axes, so scaling acts in model space.
-	const bool modelSpace = xformType == 2 || xformType == 3;
+	// The gizmo axes are model axes, so rotation and scaling act in model space.
+	const bool modelSpace = xformType == 1 || xformType == 2 || xformType == 3;
 
 	// Project dv onto movement axis (which is stored in pick.view)
 	dv.x *= pick.view.x;
@@ -1231,8 +1231,8 @@ void TB_XForm::brushAction(Mesh* m, TweakPickInfo& pickInfo, const int*, int, Un
 		// acos of the normalized dot product rounds fine rotations to zero.
 		const float angle = std::atan2(a.cross(b).dot(pick.normal), a.dot(b));
 
-		// The axis must be in the coordinate system where xform acts.
-		xform.PushRotate(angle, m->TransformDirModelToMesh(pick.normal));
+		// Rotating in mesh space would turn shapes with a mirrored transform the other way.
+		xform.PushRotate(angle, pick.normal);
 		xform.PushTranslate(center * -1.0f);
 	}
 	else if (xformType == 2) {
