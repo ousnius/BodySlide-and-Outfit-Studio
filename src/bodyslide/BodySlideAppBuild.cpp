@@ -963,15 +963,21 @@ int BodySlideApp::BuildListBodies(
 	if (conformAddOnSliders)
 		EnsurePreviewSkeleton();
 
-	auto buildOutfit = [&](const std::string& outfit) {
-		int processedCount = ++count;
-		wxString progMsg = wxString::Format(_("Processing '%s' (%d of %d)..."), wxString::FromUTF8(outfit), processedCount, (int)outfitList.size());
-		{
-			std::lock_guard<std::mutex> lock(batchBuildMutex);
-			progWnd.Update((int)(processedCount * progstep) - 1, progMsg);
-			progWnd.Fit();
-			wxLogMessage(progMsg);
-		}
+	auto progressMessage = [&](size_t outfitIndex) {
+		return wxString::Format(_("Processing '%s' (%d of %d)..."), wxString::FromUTF8(outfitList[outfitIndex]), (int)outfitIndex + 1, (int)outfitList.size());
+	};
+
+	// Only the main thread may touch the progress dialog. GTK isn't thread-safe and crashes at random when a build
+	// thread updates it. The build threads only count the outfits they start and the main thread shows the progress.
+	auto showProgress = [&](int startedCount) {
+		progWnd.Update((int)(startedCount * progstep) - 1, progressMessage(startedCount - 1));
+		progWnd.Fit();
+	};
+
+	auto buildOutfit = [&](size_t outfitIndex) {
+		const std::string& outfit = outfitList[outfitIndex];
+		++count;
+		wxLogMessage("%s", progressMessage(outfitIndex));
 
 		/* Load set */
 		if (outfitNameSource.find(outfit) == outfitNameSource.end()) {
@@ -1311,12 +1317,20 @@ int BodySlideApp::BuildListBodies(
 		std::thread buildTask([&] {
 			ParallelForDynamic(outfitList.size(), 1, 1, [&](size_t startIndex, size_t endIndex) {
 				for (size_t outfitIndex = startIndex; outfitIndex < endIndex; outfitIndex++)
-					buildOutfit(outfitList[outfitIndex]);
+					buildOutfit(outfitIndex);
 			});
 			buildDone = true;
 		});
 
+		// The outfits are handed out in list order, so the count of started outfits also names the latest one
+		int shownCount = 0;
 		while (!buildDone) {
+			int startedCount = count;
+			if (startedCount != shownCount) {
+				showProgress(startedCount);
+				shownCount = startedCount;
+			}
+
 			Yield();
 			wxMilliSleep(100);
 		}
@@ -1324,8 +1338,10 @@ int BodySlideApp::BuildListBodies(
 		buildTask.join();
 	}
 	else {
-		for (auto& outfit : outfitList)
-			buildOutfit(outfit);
+		for (size_t outfitIndex = 0; outfitIndex < outfitList.size(); outfitIndex++) {
+			showProgress((int)outfitIndex + 1);
+			buildOutfit(outfitIndex);
+		}
 	}
 
 	progWnd.Update(1000);
