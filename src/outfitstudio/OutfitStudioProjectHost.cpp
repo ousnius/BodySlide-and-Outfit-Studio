@@ -124,8 +124,13 @@ void OutfitStudioProjectHost::OnPartitionsChanged() {
 }
 
 void OutfitStudioProjectHost::OnShapeDeleting(NiShape* shape) {
+	frame->glView->InvalidatePivotAnchorsForShape(shape->name.get());
 	frame->glView->DeleteMesh(shape->name.get());
 	frame->ClearSelected(shape);
+}
+
+void OutfitStudioProjectHost::OnShapeTopologyChanging(const std::string& shapeName) {
+	frame->glView->InvalidatePivotAnchorsForShape(shapeName);
 }
 
 void OutfitStudioProjectHost::DeleteSlidersForMerge(bool keepSliders, bool keepZaps) {
