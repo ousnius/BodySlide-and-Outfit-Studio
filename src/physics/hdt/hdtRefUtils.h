@@ -7,8 +7,13 @@
 // The only file in this directory without an upstream counterpart; see
 // README.md for where the rest comes from and under which license.
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <iterator>
+#if defined(_MSC_VER)
+#include <execution>
+#endif
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -131,11 +136,21 @@ private:
 	std::string m_str;
 };
 
-// Serial replacements for the TBB parallel loops of the original. The preview
-// simulates a single actor, so parallelism is a contained future optimization.
+// Replacements for the TBB parallel loops of the original. With MSVC they run on
+// the standard library's thread pool, like FSMP spreads the collision work over
+// the cores; elsewhere they run serially. The callers are the spots FSMP itself
+// runs in parallel, which keep its thread_local buffers and locks. Loops that
+// FSMP nests inside one of these run serially (see their call sites), so no
+// worker re-enters a thread_local buffer it is still using.
 namespace par {
 	template<class It, class Fn>
 	void for_each(It begin, It end, Fn fn) {
+#if defined(_MSC_VER)
+		if (std::distance(begin, end) > 1) {
+			std::for_each(std::execution::par, begin, end, fn);
+			return;
+		}
+#endif
 		for (; begin != end; ++begin)
 			fn(*begin);
 	}

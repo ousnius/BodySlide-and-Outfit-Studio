@@ -775,6 +775,10 @@ std::vector<ShapePreviewData> BodySlideApp::ComputeMorphedShapeData(int weight) 
 }
 
 void BodySlideApp::PostProcessPreview(std::vector<ShapePreviewData>& shapeData, int weight) {
+	// CBPC blends its settings by the actor weight
+	if (previewCbpc)
+		previewCbpc->SetWeight(static_cast<float>(weight));
+
 	// A pose or the simulation moves the vertices by their bones, after
 	// everything else was done to them
 	const bool skinned = IsPreviewSkinned() && EnsurePreviewSkinning();
@@ -878,6 +882,9 @@ void BodySlideApp::PostProcessPreview(std::vector<ShapePreviewData>& shapeData, 
 		preview->UpdateMeshes(sd.name, &sd.verts, &sd.uvs, &poseRotations);
 	}
 
+	// The weight may have changed, which the collision shapes blend by
+	UpdatePreviewCollision();
+
 	preview->Render();
 }
 
@@ -888,6 +895,7 @@ void BodySlideApp::CleanupPreview() {
 	// The pose and animation stay selected for the next preview, but nothing
 	// keeps moving without one
 	previewAnimPlaying = false;
+	StopPreviewCbpcPhysics();
 	ReleasePreviewSkinning();
 	previewPhysicsAvailable = false;
 

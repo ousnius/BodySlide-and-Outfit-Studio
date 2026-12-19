@@ -4,6 +4,7 @@ See the included LICENSE file
 */
 
 #include "PreviewPanel.h"
+#include "CBPCCollisionEditor.h"
 #include "utils/ConfigurationManager.h"
 #include "files/GameDataStream.h"
 #include "physics/Controller.h"
@@ -13,10 +14,17 @@ See the included LICENSE file
 #include "FSEngine/FSManager.h"
 #include "utils/PlatformUtil.h"
 
+#include "components/Mesh.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
 #include <regex>
 #include <set>
 #include <sstream>
 
+#include <wx/filedlg.h>
+#include <wx/filename.h>
 #include <wx/statline.h>
 
 using namespace nifly;
@@ -34,6 +42,7 @@ PreviewPanel::~PreviewPanel() {
 	// back here
 	DestroyPhysicsWindPopup();
 	DestroyAnimationPopup();
+	DestroyCollisionEditor();
 }
 
 PreviewPanel::PreviewPanel(wxWindow* parent, BodySlideApp* app)
@@ -102,6 +111,22 @@ PreviewPanel::PreviewPanel(wxWindow* parent, BodySlideApp* app)
 
 	physicsWindDirIndex = static_cast<int>(Physics::WindDirectionNames().size()) - 1;
 
+	cbpcPhysicsCheckbox = new wxCheckBox(toolBarPanel, wxID_ANY, _("CBPC Physics"), wxDefaultPosition, wxDefaultSize);
+	cbpcPhysicsCheckbox->SetToolTip(_("Simulate the CBPC bounce physics of the configs in the game's SKSE\\Plugins folder (CBPCMasterConfig*, CBPConfig*), "
+									  "on the pose or animation. The shapes of the loaded CBPC collision file collide with the body's own colliders."));
+	cbpcPhysicsCheckbox->Bind(wxEVT_CHECKBOX, &PreviewPanel::OnCbpcPhysics, this);
+
+	collisionCheckbox = new wxCheckBox(toolBarPanel, wxID_ANY, _("CBPC Collision"), wxDefaultPosition, wxDefaultSize);
+	collisionCheckbox->Bind(wxEVT_CHECKBOX, &PreviewPanel::OnCollisionCheck, this);
+
+	collisionLoadButton = new wxButton(toolBarPanel, wxID_ANY, _("Load..."), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+	collisionLoadButton->SetToolTip(_("Choose the CBPC collision config file (CBPCollisionConfig*.txt) whose spheres and capsules to show."));
+	collisionLoadButton->Bind(wxEVT_BUTTON, &PreviewPanel::OnCollisionLoad, this);
+
+	collisionEditButton = new wxButton(toolBarPanel, wxID_ANY, _("Edit..."), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+	collisionEditButton->SetToolTip(_("Open the editor for moving and resizing the CBPC collision spheres and saving the file."));
+	collisionEditButton->Bind(wxEVT_BUTTON, &PreviewPanel::OnCollisionEdit, this);
+
 	poseLabel = new wxStaticText(toolBarPanel, wxID_ANY, _("Pose"));
 
 	// Filled once the preview is first shown, which is when the poses are
@@ -148,7 +173,14 @@ PreviewPanel::PreviewPanel(wxWindow* parent, BodySlideApp* app)
 	wxBoxSizer* sizerPhysics = new wxBoxSizer(wxHORIZONTAL);
 	sizerPhysics->Add(physicsCheckbox, 0, wxALIGN_CENTER_VERTICAL);
 	sizerPhysics->Add(physicsWindButton, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, 6);
+	sizerPhysics->Add(cbpcPhysicsCheckbox, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, 6);
 	sizerOptions->Add(sizerPhysics, 0);
+
+	wxBoxSizer* sizerCollision = new wxBoxSizer(wxHORIZONTAL);
+	sizerCollision->Add(collisionCheckbox, 0, wxALIGN_CENTER_VERTICAL);
+	sizerCollision->Add(collisionLoadButton, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, 6);
+	sizerCollision->Add(collisionEditButton, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, 4);
+	sizerOptions->Add(sizerCollision, 0, wxTOP, 2);
 
 	sizerToolBar->Add(sizerOptions, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
 
@@ -201,6 +233,8 @@ PreviewPanel::PreviewPanel(wxWindow* parent, BodySlideApp* app)
 
 	projectChoice->Bind(wxEVT_CHOICE, &PreviewPanel::OnProjectChoice, this);
 	presetChoice->Bind(wxEVT_CHOICE, &PreviewPanel::OnPresetChoice, this);
+
+	UpdateCollisionControls();
 }
 
 void PreviewPanel::CreatePhysicsWindPopup() {
@@ -922,6 +956,310 @@ void PreviewPanel::OnPhysics(wxCommandEvent& event) {
 	ApplyPhysicsWind();
 }
 
+void PreviewPanel::OnCbpcPhysics(wxCommandEvent& event) {
+	if (!app)
+		return;
+
+	std::string error;
+	if (!app->EnablePreviewCbpcPhysics(event.IsChecked(), &error) && event.IsChecked())
+		wxMessageBox(wxString::FromUTF8(error), _("CBPC Physics"), wxOK | wxICON_WARNING, this);
+
+	// The simulation refuses to start without configs, so take the state from it
+	SetCbpcPhysicsChecked(app->IsPreviewCbpcRunning());
+}
+
+void PreviewPanel::SetCbpcPhysicsChecked(bool checked) {
+	if (cbpcPhysicsCheckbox)
+		cbpcPhysicsCheckbox->SetValue(checked);
+}
+
+void PreviewPanel::UpdateCollisionControls() {
+	if (!collisionCheckbox)
+		return;
+
+	collisionCheckbox->SetValue(app && app->IsPreviewCollisionVisible());
+
+	wxString tip = _("Show the collision spheres and capsules of a CBPC collision config file, placed on the skeleton at the preview weight. Pink: affected nodes, blue: collider nodes, purple: both.");
+
+	const CBPC::CollisionFile* file = app ? app->GetPreviewCollisionFile() : nullptr;
+	if (file)
+		tip += "\n\n" + wxString::Format(_("Loaded: %s"), wxString::FromUTF8(file->GetFileName()));
+
+	collisionCheckbox->SetToolTip(tip);
+}
+
+bool PreviewPanel::ChooseCollisionFile() {
+	if (!app)
+		return false;
+
+	std::string lastFile = BodySlideConfig["PreviewFrame.cbpcCollisionFile"];
+	if (const CBPC::CollisionFile* file = app->GetPreviewCollisionFile())
+		lastFile = file->GetFileName();
+
+	wxString defaultDir;
+	wxString defaultFile;
+	if (!lastFile.empty()) {
+		wxFileName lastFileName(wxString::FromUTF8(lastFile));
+		defaultDir = lastFileName.GetPath();
+		defaultFile = lastFileName.GetFullName();
+	}
+
+	// CBPC reads its files from the SKSE plugin folder of the game data
+	if (defaultDir.empty() || !wxDirExists(defaultDir)) {
+		wxFileName pluginDir = wxFileName::DirName(wxString::FromUTF8(Config["GameDataPath"]));
+		pluginDir.AppendDir("SKSE");
+		pluginDir.AppendDir("Plugins");
+		defaultDir = pluginDir.DirExists() ? pluginDir.GetPath() : wxString();
+	}
+
+	wxFileDialog dlg(this,
+					 _("Load CBPC Collision Config"),
+					 defaultDir,
+					 defaultFile,
+					 _("CBPC collision config (CBPCollisionConfig*.txt)|CBPCollisionConfig*.txt;CBPCollisionConfig*.ini|Text files (*.txt)|*.txt|All files (*.*)|*.*"),
+					 wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+
+	if (dlg.ShowModal() != wxID_OK)
+		return false;
+
+	const std::string fileName = dlg.GetPath().ToUTF8().data();
+	std::string error;
+	if (!app->LoadPreviewCollisionFile(fileName, error)) {
+		wxMessageBox(wxString::Format(_("The CBPC collision config could not be loaded:\n%s\n\n%s"), dlg.GetPath(), wxString::FromUTF8(error)),
+					 _("CBPC Collision"),
+					 wxOK | wxICON_ERROR,
+					 this);
+		return false;
+	}
+
+	BodySlideConfig.SetValue("PreviewFrame.cbpcCollisionFile", fileName);
+	return true;
+}
+
+void PreviewPanel::OnCollisionCheck(wxCommandEvent& event) {
+	if (!app)
+		return;
+
+	bool show = event.IsChecked();
+	if (show && !app->HasPreviewCollisionFile()) {
+		// The file of the last session, or else the one the user picks now
+		const std::string lastFile = BodySlideConfig["PreviewFrame.cbpcCollisionFile"];
+		std::string error;
+		bool loaded = !lastFile.empty() && PlatformUtil::FileExists(lastFile) && app->LoadPreviewCollisionFile(lastFile, error);
+		if (!loaded)
+			loaded = ChooseCollisionFile();
+
+		if (!loaded)
+			show = false;
+	}
+
+	app->SetPreviewCollisionVisible(show);
+	UpdateCollisionControls();
+}
+
+void PreviewPanel::OnCollisionLoad(wxCommandEvent& WXUNUSED(event)) {
+	if (!app)
+		return;
+
+	if (ChooseCollisionFile())
+		app->SetPreviewCollisionVisible(true);
+
+	UpdateCollisionControls();
+}
+
+void PreviewPanel::SetCollisionShapes(const std::vector<PreviewCollisionShape>& shapes) {
+	if (!glInitialized || !gls.SetContext())
+		return;
+
+	// Every shape is drawn on a layer of its own over the meshes, so none hides another and all of
+	// them stay visible inside the body they sit in
+	constexpr uint32_t firstLayer = 1000;
+	// A sphere of no size has no normals to shade it by
+	constexpr float minRadius = 0.001f;
+
+	collisionShapes = shapes;
+
+	for (size_t i = shapes.size(); i < collisionOverlayNames.size(); i++)
+		gls.DeleteOverlay(collisionOverlayNames[i]);
+
+	collisionOverlayNames.resize(shapes.size());
+
+	for (size_t i = 0; i < shapes.size(); i++) {
+		const PreviewCollisionShape& shape = shapes[i];
+
+		const std::string name = (shape.capsule ? "CBPCCollisionCapsule" : "CBPCCollisionSphere") + std::to_string(i);
+		if (collisionOverlayNames[i] != name) {
+			if (!collisionOverlayNames[i].empty())
+				gls.DeleteOverlay(collisionOverlayNames[i]);
+
+			collisionOverlayNames[i] = name;
+		}
+
+		const Vector3 p1 = Mesh::TransformPosNifToMesh(shape.p1);
+		const float r1 = std::max(Mesh::xformNifToMesh.ApplyTransformToDist(shape.r1), minRadius);
+
+		Mesh* m = nullptr;
+		if (shape.capsule) {
+			const Vector3 p2 = Mesh::TransformPosNifToMesh(shape.p2);
+			const float r2 = std::max(Mesh::xformNifToMesh.ApplyTransformToDist(shape.r2), minRadius);
+			m = gls.AddVis3dCapsule(p1, r1, p2, r2, shape.color, name);
+		}
+		else {
+			m = gls.AddVis3dSphere(p1, r1, shape.color, name);
+		}
+
+		if (!m)
+			continue;
+
+		m->rendermode = Mesh::RenderMode::LitSolid;
+		m->prop.alpha = shape.alpha;
+		m->overlayLayer = firstLayer + static_cast<uint32_t>(i);
+		m->bVisible = true;
+	}
+}
+
+void PreviewPanel::ClearCollisionShapes() {
+	collisionShapes.clear();
+
+	if (collisionOverlayNames.empty())
+		return;
+
+	if (glInitialized && gls.SetContext())
+		for (auto& name : collisionOverlayNames)
+			gls.DeleteOverlay(name);
+
+	collisionOverlayNames.clear();
+}
+
+void PreviewPanel::OnCollisionEdit(wxCommandEvent& WXUNUSED(event)) {
+	if (!app)
+		return;
+
+	// The preview may have moved to a different window since the editor was made
+	wxWindow* topLevel = wxGetTopLevelParent(this);
+	if (collisionEditor && collisionEditor->GetParent() != topLevel)
+		DestroyCollisionEditor();
+
+	if (!collisionEditor)
+		collisionEditor = new CBPCCollisionEditor(topLevel, app, this);
+
+	// Editing shows the shapes
+	if (!app->IsPreviewCollisionVisible() && app->HasPreviewCollisionFile())
+		app->SetPreviewCollisionVisible(true);
+
+	UpdateCollisionControls();
+	static_cast<CBPCCollisionEditor*>(collisionEditor.get())->SyncFromApp();
+	collisionEditor->Show();
+	collisionEditor->Raise();
+}
+
+void PreviewPanel::DestroyCollisionEditor() {
+	if (collisionEditor)
+		collisionEditor->Destroy();
+
+	collisionEditor = nullptr;
+}
+
+void PreviewPanel::CollisionStateChanged() {
+	UpdateCollisionControls();
+
+	if (collisionEditor)
+		static_cast<CBPCCollisionEditor*>(collisionEditor.get())->SyncFromApp();
+}
+
+bool PreviewPanel::SetWeightValue(int newWeight) {
+	if (!weightSlider || !weightSlider->IsShown())
+		return false;
+
+	weight = std::clamp(newWeight, 0, 100);
+	weightSlider->SetValue(weight);
+	app->UpdatePreview();
+	return true;
+}
+
+bool PreviewPanel::PickCollisionShape(int x, int y) {
+	if (!app || collisionShapes.empty() || !glInitialized)
+		return false;
+
+	// The shapes are drawn in model space, where the pick ray of no mesh is
+	Vector3 dir;
+	Vector3 origin;
+	gls.GetPickRay(x, y, nullptr, dir, origin);
+
+	// Distance along the ray to where it enters the sphere, if it hits it
+	auto hitSphere = [&](const Vector3& center, float radius, float& outT) {
+		const Vector3 toOrigin = origin - center;
+		const float b = dir.dot(toOrigin);
+		const float c = toOrigin.dot(toOrigin) - radius * radius;
+		const float discriminant = b * b - c;
+		if (discriminant < 0.0f)
+			return false;
+
+		const float root = std::sqrt(discriminant);
+		float t = -b - root;
+		if (t < 0.0f)
+			t = -b + root;
+		if (t < 0.0f)
+			return false;
+
+		outT = t;
+		return true;
+	};
+
+	struct Hit {
+		float t;
+		int nodeIndex;
+		int shapeIndex;
+	};
+	std::vector<Hit> hits;
+
+	for (auto& shape : collisionShapes) {
+		const Vector3 p1 = Mesh::TransformPosNifToMesh(shape.p1);
+		const float r1 = Mesh::xformNifToMesh.ApplyTransformToDist(shape.r1);
+
+		float best = FLT_MAX;
+		float t = 0.0f;
+		if (!shape.capsule) {
+			if (hitSphere(p1, r1, t))
+				best = t;
+		}
+		else {
+			// A capsule is the spheres swept from one end to the other
+			const Vector3 p2 = Mesh::TransformPosNifToMesh(shape.p2);
+			const float r2 = Mesh::xformNifToMesh.ApplyTransformToDist(shape.r2);
+			constexpr int steps = 16;
+			for (int i = 0; i <= steps; i++) {
+				const float f = static_cast<float>(i) / steps;
+				if (hitSphere(p1 + (p2 - p1) * f, r1 + (r2 - r1) * f, t))
+					best = std::min(best, t);
+			}
+		}
+
+		if (best < FLT_MAX)
+			hits.push_back({best, shape.nodeIndex, shape.shapeIndex});
+	}
+
+	if (hits.empty())
+		return false;
+
+	std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.t < b.t; });
+
+	int selNode = -1;
+	int selShape = -1;
+	app->GetPreviewCollisionSelection(selNode, selShape);
+
+	size_t pick = 0;
+	for (size_t i = 0; i < hits.size(); i++) {
+		if (hits[i].nodeIndex == selNode && hits[i].shapeIndex == selShape) {
+			pick = (i + 1) % hits.size();
+			break;
+		}
+	}
+
+	app->SelectPreviewCollisionShape(hits[pick].nodeIndex, hits[pick].shapeIndex);
+	return true;
+}
+
 void PreviewPanel::OnPhysicsWindButton(wxCommandEvent& WXUNUSED(event)) {
 	if (!physicsWindButton)
 		return;
@@ -1309,6 +1647,9 @@ void PreviewPanel::Cleanup() {
 		canvas->SetCurrent(*context);
 
 	gls.Cleanup();
+	// The overlays went with the rest
+	collisionOverlayNames.clear();
+	collisionShapes.clear();
 	shapeMaterials.clear();
 	shapeSFMaterials.clear();
 	gls.RenderOneFrame();
@@ -1316,6 +1657,8 @@ void PreviewPanel::Cleanup() {
 
 wxBEGIN_EVENT_TABLE(PreviewCanvas, wxGLCanvas)
 	EVT_KEY_UP(PreviewCanvas::OnKeyUp)
+	EVT_LEFT_DOWN(PreviewCanvas::OnLeftDown)
+	EVT_LEFT_UP(PreviewCanvas::OnLeftUp)
 	EVT_MOTION(PreviewCanvas::OnMotion)
 	EVT_MOUSEWHEEL(PreviewCanvas::OnMouseWheel)
 	EVT_PAINT(PreviewCanvas::OnPaint)
@@ -1346,7 +1689,29 @@ void PreviewCanvas::OnKeyUp(wxKeyEvent& event) {
 	}
 }
 
+void PreviewCanvas::OnLeftDown(wxMouseEvent& event) {
+	leftDownPosition = event.GetPosition();
+	lastMousePosition = event.GetPosition();
+	leftDragged = false;
+	event.Skip();
+}
+
+void PreviewCanvas::OnLeftUp(wxMouseEvent& event) {
+	// A click without moving picks a collision shape, a drag only moved the view
+	if (!leftDragged)
+		previewPanel->PickCollisionShape(event.GetX(), event.GetY());
+
+	leftDragged = false;
+	event.Skip();
+}
+
 void PreviewCanvas::OnMotion(wxMouseEvent& event) {
+	if (event.LeftIsDown() && !leftDragged) {
+		const wxPoint moved = event.GetPosition() - leftDownPosition;
+		if (std::abs(moved.x) + std::abs(moved.y) > FromDIP(3))
+			leftDragged = true;
+	}
+
 	if (!HasFocus()) {
 		auto topLevel = dynamic_cast<wxTopLevelWindow*>(wxGetTopLevelParent(previewPanel));
 		if (topLevel && topLevel->IsActive())

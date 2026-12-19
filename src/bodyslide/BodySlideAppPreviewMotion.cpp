@@ -229,7 +229,7 @@ bool BodySlideApp::IsPreviewPosed() const {
 }
 
 bool BodySlideApp::IsPreviewSkinned() const {
-	return previewPhysicsRunning || IsPreviewPosed();
+	return previewPhysicsRunning || previewCbpcRunning || IsPreviewPosed();
 }
 
 AnimationData* BodySlideApp::GetPreviewAnimationData() {
@@ -302,6 +302,19 @@ void BodySlideApp::ApplyPreviewSkinning(size_t projectIdx, const std::string& sh
 		}
 	}
 
+	// The bones CBPC moves, under the ones the HDT-SMP simulation moves
+	if (previewCbpcRunning && previewCbpc && !previewCbpc->GetOverrides().empty()) {
+		if (!poseOverrides) {
+			poseOverrides = &previewCbpc->GetOverrides();
+		}
+		else {
+			previewMergedOverrides = previewCbpc->GetOverrides();
+			for (auto& [bone, xform] : *poseOverrides)
+				previewMergedOverrides[bone] = xform;
+			poseOverrides = &previewMergedOverrides;
+		}
+	}
+
 	// Without a pose only the simulated shapes move, everything else stays as
 	// the sliders shape it
 	if (!poseOverrides && !IsPreviewPosed())
@@ -366,6 +379,9 @@ void BodySlideApp::ReskinPreview(bool allShapes) {
 		}
 	}
 
+	// The nodes the collision shapes sit on moved along
+	UpdatePreviewCollision();
+
 	preview->Render();
 }
 
@@ -378,6 +394,7 @@ void BodySlideApp::RestoreUnskinnedPreview() {
 			preview->UpdateMeshes(referenceShapeName, &previewReferenceMorphedVerts);
 
 		UpdatePreviewLooseMeshes();
+		UpdatePreviewCollision();
 		preview->Render();
 	}
 
@@ -395,6 +412,7 @@ void BodySlideApp::RefreshPreviewSkinning() {
 	if (projects.empty()) {
 		if (IsPreviewRenderable() && EnsurePreviewSkinning()) {
 			UpdatePreviewLooseMeshes();
+			UpdatePreviewCollision();
 			preview->Render();
 		}
 		return;
@@ -455,8 +473,22 @@ void BodySlideApp::PumpPreview() {
 	for (auto& physics : previewPhysics)
 		physics.controller->Step(dtSeconds);
 
-	if (skeletonMoved || !previewPhysics.empty())
-		ReskinPreview(skeletonMoved);
+	if (previewCbpcRunning && previewCbpc) {
+		// The nodes CBPC doesn't move are where the pose or animation has them
+		const CBPC::Simulation::PoseLookup pose = [this](const std::string& name, MatTransform& world) {
+			AnimBone* bone = skeleton.GetBonePtr(name);
+			if (!bone)
+				return false;
+
+			world = bone->xformPoseToGlobal;
+			return true;
+		};
+		previewCbpc->Step(dtSeconds, pose);
+	}
+
+	// CBPC moves bones of every skinned shape, not only of those an HDT-SMP simulation drives
+	if (skeletonMoved || !previewPhysics.empty() || previewCbpcRunning)
+		ReskinPreview(skeletonMoved || previewCbpcRunning);
 }
 
 void BodySlideApp::EnsurePreviewPosesLoaded() {
@@ -520,11 +552,16 @@ void BodySlideApp::JumpPreviewSkeleton() {
 	for (auto& physics : previewPhysics)
 		physics.controller->ResetDynamics();
 
+	if (previewCbpc)
+		previewCbpc->Reset();
+
 	RefreshPreviewSkinning();
 }
 
 void BodySlideApp::ResetPreviewPoses() {
 	previewAnimPlaying = false;
+	// The next game has other configs and another skeleton
+	StopPreviewCbpcPhysics();
 	ReleasePreviewSkinning();
 
 	previewPoses = PoseDataCollection();

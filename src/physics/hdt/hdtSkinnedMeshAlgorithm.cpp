@@ -349,10 +349,11 @@ namespace hdt
 				this->dispatch(a, b, listA, listB, aabbB);
 			};
 
-			if (pairs.size() >= 32)
-				par::for_each(pairs.begin(), pairs.end(), func);
-			else
-				for (auto& i : pairs) func(i);
+			// Upstream splits big pair lists over the cores too, but this runs inside
+			// the collision pairs the dispatcher already runs in parallel, and a
+			// nested parallel loop could hand a worker another pair's work while
+			// its thread_local buffers above are in use. So it stays serial here.
+			for (auto& i : pairs) func(i);
 
 			return this->numResults;
 		}
@@ -500,9 +501,9 @@ namespace hdt
 	{
 		// thread_local so we don't heap-alloc these 200+ times per frame.
 		// MergeBuffer::resize() is O(1) after first call (generation counter, no zeroing).
-		// The port runs collision dispatch serially, so there is no
-		// work-stealing re-entrancy to guard against; review this if
-		// parallelism is ever reintroduced.
+		// The dispatcher runs the pairs in parallel, one pair per worker at a
+		// time; nothing below starts parallel work of its own, so no worker
+		// re-enters this while its buffers are in use.
 		thread_local MergeBuffer merge;
 		thread_local auto collision = std::make_unique<CollisionResult[]>(MaxCollisionCount);
 

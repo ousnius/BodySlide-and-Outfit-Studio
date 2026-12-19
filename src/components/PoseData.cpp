@@ -8,6 +8,9 @@ See the included LICENSE file
 #include "utils/PlatformUtil.h"
 #include "utils/StringStuff.h"
 
+#include <algorithm>
+#include <unordered_map>
+
 #include <wx/dir.h>
 #include <wx/filename.h>
 
@@ -225,18 +228,35 @@ void PoseData::ApplyToSkeleton(AnimSkeleton& skeleton) const {
 	std::vector<std::string> bones;
 	skeleton.GetBoneNames(bones);
 
+	// Case-insensitive: Fallout 4's skeleton.hkx and skeleton.nif disagree
+	// on the case of a few bones (Head/HEAD, Spine1/SPINE1, Spine2/SPINE2,
+	// Weapon/WEAPON), and HKX poses carry the HKX skeleton's spelling.
+	// Looked up by name once per bone; the first entry of a name wins.
+	std::unordered_map<std::string, const PoseBoneData*> dataByName;
+	dataByName.reserve(boneData.size());
+	for (const auto& bd : boneData)
+		dataByName.emplace(ToLower(bd.name), &bd);
+
+	// The pose transforms are worked out once from the top of each tree,
+	// after all the bones have their pose. Updating each bone as it got its
+	// pose went through every bone below it again, once per bone above it.
+	std::vector<AnimBone*> tops;
+
 	for (const auto& boneName : bones) {
 		AnimBone* bone = skeleton.GetBonePtr(boneName);
 		if (!bone)
 			continue;
 
-		// Case-insensitive: Fallout 4's skeleton.hkx and skeleton.nif disagree
-		// on the case of a few bones (Head/HEAD, Spine1/SPINE1, Spine2/SPINE2,
-		// Weapon/WEAPON), and HKX poses carry the HKX skeleton's spelling.
-		auto it = std::find_if(boneData.begin(), boneData.end(),
-			[&boneName](const PoseBoneData& bd) { return StringsEqualInsens(bd.name.c_str(), boneName.c_str()); });
+		AnimBone* top = bone;
+		while (top->parent)
+			top = top->parent;
+		if (std::find(tops.begin(), tops.end(), top) == tops.end())
+			tops.push_back(top);
 
-		if (it != boneData.end()) {
+		auto found = dataByName.find(ToLower(boneName));
+		const PoseBoneData* it = found != dataByName.end() ? found->second : nullptr;
+
+		if (it) {
 			if (absoluteLocal) {
 				MatTransform frameLocal;
 				frameLocal.translation = it->translation;
@@ -259,9 +279,10 @@ void PoseData::ApplyToSkeleton(AnimSkeleton& skeleton) const {
 			bone->poseTranVec = Vector3(0.0f, 0.0f, 0.0f);
 			bone->poseScale = 1.0f;
 		}
-
-		bone->UpdatePoseTransform();
 	}
+
+	for (AnimBone* top : tops)
+		top->UpdatePoseTransform();
 }
 
 
