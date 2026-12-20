@@ -1,4 +1,4 @@
-BodyPhysics 0.1
+BodyPhysics 0.1.1
 ===============
 
 BodyPhysics shows a Skyrim character in a 3D preview, with the head, hair and outfits,

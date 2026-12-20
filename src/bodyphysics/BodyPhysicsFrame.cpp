@@ -942,7 +942,7 @@ void BodyPhysicsFrame::ShowNote(const wxString& note) {
 void BodyPhysicsFrame::OnAbout(wxCommandEvent& WXUNUSED(event)) {
 	wxAboutDialogInfo info;
 	info.SetName("BodyPhysics");
-	info.SetVersion("0.1");
+	info.SetVersion("0.1.1");
 	info.SetDescription(_("Previews a body with its head, hair and outfits and tunes its physics: CBPC collision shapes and bounce physics, HDT-SMP "
 						  "with FSMP's settings. Built on BodySlide and Outfit Studio, whose bodies, presets and "
 						  "settings it reads without changing them."));
