@@ -371,7 +371,15 @@ bool PoseDataCollection::LoadHkxAnimation(const std::string& skeletonHkxPath, co
 
 	std::string animError;
 	HKX::File animFile;
-	if (!animFile.Load(animHkxPath, &animError) || animFile.GetAnimations().empty()) {
+	bool animLoaded = false;
+	try {
+		animLoaded = animFile.Load(animHkxPath, &animError);
+	}
+	catch (const std::exception& e) {
+		// A damaged file can ask for sizes that can't be had
+		animError = e.what();
+	}
+	if (!animLoaded || animFile.GetAnimations().empty()) {
 		setError("Failed to parse the HKX animation data.", animError);
 		return false;
 	}

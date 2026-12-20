@@ -1756,6 +1756,100 @@ Mesh* GLSurface::AddVis3dSphere(const nifly::Vector3& center, float radius, cons
 	return m;
 }
 
+Mesh* GLSurface::AddVis3dCapsule(const Vector3& p1, float radius1, const Vector3& p2, float radius2, const Vector3& color, const std::string& name) {
+	// Each hemisphere has nHalfStacks + 1 rings, the last one of the first and the first one of
+	// the second being the rims the cone between them runs along
+	const int nHalfStacks = 9;
+	const int nSectors = 36;
+	const int nRings = 2 * (nHalfStacks + 1);
+	const int nBands = nRings - 1;
+
+	const float sectorStep = 2 * PI / nSectors;
+	const float stackStep = (PI / 2) / nHalfStacks;
+
+	Mesh* m = name.empty() ? nullptr : GetOverlay(name);
+
+	if (!SetContext())
+		return nullptr;
+
+	if (!m) {
+		m = new Mesh();
+
+		m->nVerts = nRings * (nSectors + 1);
+		m->verts = std::make_unique<Vector3[]>(m->nVerts);
+		m->texcoord = std::make_unique<Vector2[]>(m->nVerts);
+		m->norms = std::make_unique<Vector3[]>(m->nVerts);
+		m->tangents = std::make_unique<Vector3[]>(m->nVerts);
+		m->bitangents = std::make_unique<Vector3[]>(m->nVerts);
+
+		// The same winding as AddVis3dSphere, without the slivers at the poles
+		std::vector<Triangle> tris;
+		for (int i = 0; i < nBands; ++i) {
+			int k1 = i * (nSectors + 1);
+			int k2 = k1 + nSectors + 1;
+
+			for (int j = 0; j < nSectors; ++j, ++k1, ++k2) {
+				if (i != 0)
+					tris.push_back(Triangle(k1, k2, k1 + 1));
+
+				if (i != (nBands - 1))
+					tris.push_back(Triangle(k1 + 1, k2, k2 + 1));
+			}
+		}
+
+		m->nTris = tris.size();
+		m->tris = std::make_unique<Triangle[]>(m->nTris);
+		for (int i = 0; i < m->nTris; i++)
+			m->tris[i] = tris[i];
+
+		m->shapeName = name;
+		m->rendermode = Mesh::RenderMode::UnlitSolid;
+		m->material = GetPrimitiveMaterial();
+		m->bPrimitive = true;
+
+		AddOverlay(m);
+	}
+
+	m->color = color;
+
+	// A right-handed frame around the axis from p2 to p1, so the triangles face outwards like the
+	// sphere's do
+	Vector3 axis = p1 - p2;
+	if (axis.length2() < 1e-12f)
+		axis = Vector3(0.0f, 0.0f, 1.0f);
+	axis.Normalize();
+
+	const Vector3 helper = std::fabs(axis.z) < 0.9f ? Vector3(0.0f, 0.0f, 1.0f) : Vector3(1.0f, 0.0f, 0.0f);
+	Vector3 u = helper.cross(axis);
+	u.Normalize();
+	const Vector3 v = axis.cross(u);
+
+	int index = 0;
+	for (int ring = 0; ring < nRings; ++ring) {
+		const bool first = ring <= nHalfStacks;
+		const float stackAngle = first ? PI / 2 - ring * stackStep : -(ring - nHalfStacks - 1) * stackStep;
+		const Vector3& center = first ? p1 : p2;
+		const float radius = first ? radius1 : radius2;
+
+		const float ringCos = std::cos(stackAngle);
+		const float ringSin = std::sin(stackAngle);
+
+		for (int j = 0; j <= nSectors; ++j) {
+			const float sectorAngle = j * sectorStep;
+			const Vector3 dir = (u * std::cos(sectorAngle) + v * std::sin(sectorAngle)) * ringCos + axis * ringSin;
+
+			m->verts[index] = center + dir * radius;
+			m->norms[index] = dir;
+			m->texcoord[index] = Vector2((float)j / nSectors, (float)ring / (nRings - 1));
+			index++;
+		}
+	}
+
+	m->CalcTangentSpace();
+	m->CreateBuffers();
+	return m;
+}
+
 Mesh* GLSurface::AddVis3dRing(const Vector3& center, const Vector3& normal, float holeRadius, float ringRadius, const Vector3& color, const std::string& name) {
 	if (!SetContext())
 		return nullptr;

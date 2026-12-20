@@ -19,12 +19,14 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "components/AddOnSliders.h"
 #include "components/Anim.h"
+#include "components/CBPCPhysics.h"
 #include "components/BuildSelection.h"
 #include "components/PoseData.h"
 #include "components/SliderCategories.h"
 #include "components/SliderData.h"
 #include "components/SliderGroup.h"
 #include "components/SliderManager.h"
+#include "files/CBPCollisionFile.h"
 #include "physics/Controller.h"
 #include "physics/PumpClock.h"
 #include "utils/ConfigurationManager.h"
@@ -231,6 +233,40 @@ private:
 	double previewAnimFrame = 0.0;
 	double previewAnimSpeed = 1.0;
 	PoseData previewAnimBlendPose;
+
+	/* CBPC collision preview */
+	// The collision config file shown on the preview, if one was loaded
+	std::unique_ptr<CBPC::CollisionFile> previewCollision;
+	bool previewCollisionVisible = false;
+	// The skeleton couldn't be loaded for the collision shapes, so it isn't tried again for them
+	// until another file is loaded
+	bool previewCollisionSkeletonFailed = false;
+	// Nodes of the file that neither the skeleton nor the previewed NIFs have, logged once per file
+	std::vector<std::string> previewCollisionMissingNodes;
+	// The file as it was loaded or last saved, for reverting a shape
+	std::unique_ptr<CBPC::CollisionFile> previewCollisionSaved;
+	// The selected shape, by node and shape index into the file. -1 for none.
+	int previewCollisionSelNode = -1;
+	int previewCollisionSelShape = -1;
+	// The node on the other side of each node (by index), -1 for none
+	std::vector<int> previewCollisionMirrorNodes;
+	// Shows the shapes at this weight instead of the preview's, -1 to follow the preview
+	int previewCollisionWeightOverride = -1;
+
+	/* CBPC physics preview */
+	// The bounce simulation of the CBPC configs in the game's SKSE plugin folder
+	std::unique_ptr<CBPC::Simulation> previewCbpc;
+	CBPC::PhysicsConfig previewCbpcConfig;
+	// The game's skeleton, which the simulation moves the nodes in
+	std::unique_ptr<nifly::NifFile> previewCbpcSkeleton;
+	bool previewCbpcRunning = false;
+	// The simulated bones of CBPC and of the HDT-SMP preview together, for skinning a shape both move
+	AnimPoseOverrideMap previewMergedOverrides;
+	// Stops the simulation without touching the displayed meshes
+	void StopPreviewCbpcPhysics();
+	// Where a node is in the preview, in NIF global coordinates. Physics, then the posed skeleton,
+	// then the node of a previewed NIF.
+	bool FindPreviewCollisionNode(const std::string& nodeName, nifly::MatTransform& outXform);
 
 	// Loads the poses and lists the favorite animations if it isn't done yet
 	void EnsurePreviewPosesLoaded();
@@ -488,7 +524,15 @@ public:
 	// Internally paced, so it is safe to call from any event source at any rate.
 	void PumpPreview();
 	// Physics or an animation is moving the preview, so it needs ticks
-	bool IsPreviewPumping() const { return previewPhysicsRunning || previewAnimPlaying; }
+	bool IsPreviewPumping() const { return previewPhysicsRunning || previewCbpcRunning || previewAnimPlaying; }
+
+	/* CBPC physics preview */
+	// Starts or stops the CBPC bounce simulation, read from the SKSE plugin folder of the game data.
+	// On failure, errorOut says why.
+	bool EnablePreviewCbpcPhysics(bool enable, std::string* errorOut = nullptr);
+	bool IsPreviewCbpcRunning() const { return previewCbpcRunning; }
+	// The collision shapes changed, so the simulation collides with the new ones
+	void RefreshPreviewCbpcCollisions();
 
 	/* Pose preview */
 	static constexpr int PreviewPoseNone = 0;
@@ -533,6 +577,46 @@ public:
 	// Wind direction as an index into Physics::WindDirectionNames(), strength in
 	// percent.
 	void SetPreviewWind(int directionIndex, int strengthPercent);
+
+	/* CBPC collision preview */
+	// Reads a CBPC collision config file for the preview to show. On failure the file shown so far stays.
+	bool LoadPreviewCollisionFile(const std::string& fileName, std::string& errorOut);
+	bool HasPreviewCollisionFile() const { return previewCollision != nullptr; }
+	const CBPC::CollisionFile* GetPreviewCollisionFile() const { return previewCollision.get(); }
+	void SetPreviewCollisionVisible(bool visible);
+	bool IsPreviewCollisionVisible() const { return previewCollisionVisible; }
+	// Places the collision shapes on the nodes as they are now posed, at the preview weight.
+	// Doesn't render.
+	void UpdatePreviewCollision();
+
+	/* CBPC collision editing */
+	CBPC::CollisionFile* GetPreviewCollisionFileForEdit() { return previewCollision.get(); }
+	// Selects a shape by node and shape index, or nothing with -1, and shows it highlighted
+	void SelectPreviewCollisionShape(int nodeIndex, int shapeIndex);
+	void GetPreviewCollisionSelection(int& nodeIndex, int& shapeIndex) const {
+		nodeIndex = previewCollisionSelNode;
+		shapeIndex = previewCollisionSelShape;
+	}
+	// The node on the other side (L and R) of a node, -1 if it has none
+	int GetPreviewCollisionMirrorNode(int nodeIndex) const;
+	// Turns an offset change of a node's shape into the matching change for the node on the other
+	// side, both in their own node's coordinates. Worked out from the skeleton at rest, and without
+	// it, X is flipped.
+	nifly::Matrix3 GetPreviewCollisionMirrorTransform(int fromNode, int toNode);
+	// Moves and grows a shape by the given amounts, in the node's coordinates. ends and weights are
+	// bit masks: 1 the first end or weight 0, 2 the second end or weight 100. With mirror, the
+	// shape of the same index on the other side moves the mirrored way.
+	void EditPreviewCollisionShape(int nodeIndex, int shapeIndex, int ends, int weights, const nifly::Vector3& offsetChange, float radiusChange, bool mirror);
+	// Puts back the shape, and its mirror with mirror, as the file had it when loaded or saved
+	void RevertPreviewCollisionShape(int nodeIndex, int shapeIndex, bool mirror);
+	bool IsPreviewCollisionModified() const { return previewCollision && previewCollision->IsModified(); }
+	// Writes the collision file to the file name, which becomes the file's name
+	bool SavePreviewCollisionFile(const std::string& fileName, std::string& errorOut);
+	// Shows the shapes at weight 0 or 100 while one of them is edited, -1 for the preview weight
+	void SetPreviewCollisionWeightOverride(int weight);
+	// The weight the shapes are shown at
+	int GetPreviewCollisionWeight() const;
+
 	std::vector<ShapePreviewData> ComputeMorphedShapeData(int weight);
 	void PostProcessPreview(std::vector<ShapePreviewData>& shapeData, int weight);
 	void UpdateExternalReferenceMesh(int weight, std::vector<nifly::Vector3>* outVerts = nullptr);

@@ -62,11 +62,120 @@ struct GrabTarget {
 	float weight = 1.0f;
 };
 
+// The physics values a <bone> element of a physics XML gives its bone, by the names the XML uses. Vector values are
+// three keys, like "inertia.x".
+struct SmpBoneValues {
+	float mass = 0.0f;
+	nifly::Vector3 inertia;
+	float linearDamping = 0.0f;
+	float angularDamping = 0.0f;
+	float friction = 0.0f;
+	float rollingFriction = 0.0f;
+	float restitution = 0.0f;
+	float marginMultiplier = 1.0f;
+	float gravityFactor = 1.0f;
+	float windFactor = 1.0f;
+
+	// The keys in the order they're shown: mass, inertia.x, ..., wind-factor
+	static const std::vector<std::string>& Keys();
+	float* Find(const std::string& key);
+	const float* Find(const std::string& key) const { return const_cast<SmpBoneValues*>(this)->Find(key); }
+};
+
+// The values of a <generic-constraint> (a joint) between two bones. All are vectors: "linearLowerLimit.x" and so on.
+struct SmpJointValues {
+	nifly::Vector3 linearLowerLimit;
+	nifly::Vector3 linearUpperLimit;
+	nifly::Vector3 angularLowerLimit;
+	nifly::Vector3 angularUpperLimit;
+	nifly::Vector3 linearStiffness;
+	nifly::Vector3 angularStiffness;
+	nifly::Vector3 linearDamping;
+	nifly::Vector3 angularDamping;
+	nifly::Vector3 linearEquilibrium;
+	nifly::Vector3 angularEquilibrium;
+	nifly::Vector3 linearBounce;
+	nifly::Vector3 angularBounce;
+
+	static const std::vector<std::string>& Keys();
+	float* Find(const std::string& key);
+	const float* Find(const std::string& key) const { return const_cast<SmpJointValues*>(this)->Find(key); }
+};
+
+struct SmpBoneInfo {
+	// The XML as the mesh links it, like "SKSE\Plugins\hdtSkinnedMeshConfigs\3BBB-Amazing.xml"
+	std::string xml;
+	std::string name;
+	// Moved by the simulation (mass above 0), rather than by the animation
+	bool dynamic = false;
+	SmpBoneValues values;
+};
+
+// A joint as it is now: its axes in the world (the columns: x, y, z), where its second bone is against the first along
+// them (the numbers the limits and the equilibrium are given in) and its turn about them
+struct SmpJointState {
+	nifly::Matrix3 axes;
+	nifly::Vector3 linearDiff;
+	nifly::Vector3 angularDiff;
+};
+
+struct SmpJointInfo {
+	std::string xml;
+	std::string bodyA;
+	std::string bodyB;
+	SmpJointValues values;
+};
+
+// The values of FSMP's configs.json the simulation of one actor uses: the solver, the frequency, the rotation limits
+// and the wind. The defaults are FSMP's own.
+struct EngineSettings {
+	// solver: numIterations, erp
+	int numIterations = 16;
+	float erp = 0.2f;
+	// solver: min-fps (a step is at most 1/minFps long) and maxSubSteps (steps a frame at most)
+	int minFps = 60;
+	int maxSubSteps = 4;
+	// How a frame's time becomes steps. Off: whole 1/60 s ticks, the remainder carried to the next frame (the
+	// preview's own way). On: like FSMP each frame, all the time since the last step, in steps of the tick and one
+	// step of what's left.
+	bool fsmpTiming = false;
+	// smp: clampRotations, rotationSpeedLimit (rad/s), unclampedResets, unclampedResetAngle
+	bool clampRotations = true;
+	float rotationSpeedLimit = 10.0f;
+	bool unclampedResets = true;
+	float unclampedResetAngle = 130.0f;
+	// wind: enabled, windStrength. The preview's wind strength is measured against FSMP's default of 2.
+	bool windEnabled = true;
+	float windStrength = 2.0f;
+};
+
+// How much the simulation costs and how it steps, for a load display
+struct EngineStats {
+	size_t systems = 0;
+	size_t bones = 0;
+	size_t dynamicBones = 0;
+	size_t constraints = 0;
+	size_t collisionMeshes = 0;
+	// The last frame that stepped: its time in ms, its steps and the time it simulated in seconds
+	double lastStepMs = 0.0;
+	int lastSubSteps = 0;
+	float lastSimulatedTime = 0.0f;
+	// Averaged over the last second
+	double averageStepMs = 0.0;
+	double maxStepMs = 0.0;
+	double stepsPerSecond = 0.0;
+	// The length of a step (FSMP's tick) and the time waiting to be simulated
+	float tick = 0.0f;
+	float pendingTime = 0.0f;
+};
+
 // True when "nif" or "shapePhysicsFiles" reference at least one physics XML,
 // i.e. when a physics preview has anything to simulate. Only looks at extra
 // data, so it is cheap enough to call whenever the loaded meshes change; the
 // XMLs are neither resolved nor parsed. Always false without Bullet.
 bool HasPhysicsLinks(nifly::NifFile* nif, const ShapePhysicsFileMap& shapePhysicsFiles);
+// The physics XMLs the NIF links itself (on its shapes and nodes), each once
+std::vector<std::string> GetPhysicsLinks(nifly::NifFile* nif);
 
 /*
 App-facing facade over the physics core ported from Faster HDT-SMP (see
@@ -99,6 +208,16 @@ public:
 						const XmlStreamResolver& resolver,
 						const ShapePhysicsFileMap& shapePhysicsFiles,
 						std::vector<std::string>& outWarnings);
+
+	// Like BuildFromNif, but adds the systems of the NIF to the ones there are instead of replacing them, so the
+	// meshes of one actor (body, outfits, hair) share a world and collide with each other by their tags, like the
+	// game puts them. The NIF and its skinning have to outlive the controller like the first one's.
+	// Returns the number of systems added.
+	size_t AddFromNif(nifly::NifFile* nif,
+					  AnimInfo* anim,
+					  const XmlStreamResolver& resolver,
+					  const ShapePhysicsFileMap& shapePhysicsFiles,
+					  std::vector<std::string>& outWarnings);
 
 	// Tears down all systems and the physics world.
 	void Clear();
@@ -167,8 +286,28 @@ public:
 
 	bool IsProbeActive() const;
 
+	// The bones <bone> elements gave physics values, and the generic constraints, of every system
+	std::vector<SmpBoneInfo> GetBones() const;
+	std::vector<SmpJointInfo> GetJoints() const;
+	// The joint of the XML between the two bones as it is now. False if there's no such joint.
+	bool GetJointState(const std::string& xml, const std::string& bodyA, const std::string& bodyB, SmpJointState& out) const;
+	// Changes one value of a bone or a joint of the XML, in every system built from it, while it runs. False when the
+	// change needs the world built again: a mass going to or from 0, or the margin of the collision shapes.
+	bool SetBoneValue(const std::string& xml, const std::string& bone, const std::string& key, float value);
+	bool SetJointValue(const std::string& xml, const std::string& bodyA, const std::string& bodyB, const std::string& key, float value);
+
 	// Simulated replacement transforms for physics-driven bones.
 	const PoseOverrideMap& PoseOverrides() const;
+
+	// FSMP's settings for the solver, the stepping, the rotation limits and the wind
+	void SetEngineSettings(const EngineSettings& settings);
+	const EngineSettings& GetEngineSettings() const;
+	EngineStats GetStats() const;
+
+	// Bones another simulation moved (CBPC's), in NIF global space like PoseOverrideMap: the kinematic bones read
+	// these instead of the skeleton's pose, the way the game's nodes carry every plugin's changes. The map has to
+	// stay valid while the controller steps; null for none.
+	void SetKinematicInputs(const PoseOverrideMap* inputs);
 
 	// Names of shapes whose skinning uses at least one physics-driven bone.
 	const std::unordered_set<std::string>& AffectedShapes() const;

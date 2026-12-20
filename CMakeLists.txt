@@ -382,6 +382,7 @@ add_library(bsos_core STATIC
 	src/utils/StackTrace.cpp
 	src/utils/StringStuff.cpp
 	src/utils/WxBuildConfigCheck.cpp
+	src/files/CBPCollisionFile.cpp
 	src/files/EXRImage.cpp
 	src/files/GameDataStream.cpp
 	src/files/HkxFile.cpp
@@ -404,6 +405,7 @@ add_library(bsos_core STATIC
 	src/components/Automation.cpp
 	src/components/AutomationJson.cpp
 	src/components/Automorph.cpp
+	src/components/CBPCPhysics.cpp
 	src/components/BuildSelection.cpp
 	src/components/ClippingFixer.cpp
 	src/components/ClothData.cpp
@@ -495,6 +497,7 @@ add_library(bsos_ui STATIC
 	src/ui/wxFavoriteChoice.cpp
 	src/ui/wxSliderPanel.cpp
 	src/ui/wxStateButton.cpp
+	src/ui/JoystickSlider.cpp
 )
 target_link_libraries(bsos_ui PUBLIC bsos_core)
 
@@ -610,6 +613,7 @@ set(BSOS_BODYSLIDE_SOURCES
 	src/bodyslide/BodySlideFrame.cpp
 	src/bodyslide/BodySlideAppSliders.cpp
 	src/bodyslide/BodySlideAppPreviewMotion.cpp
+	src/bodyslide/BodySlideAppPreviewCollision.cpp
 	src/bodyslide/BodySlideAppPreview.cpp
 	src/bodyslide/BodySlideAppPresets.cpp
 	src/bodyslide/BodySlideAppOutfits.cpp
@@ -619,6 +623,7 @@ set(BSOS_BODYSLIDE_SOURCES
 	src/bodyslide/BodySlideAppBuild.cpp
 	src/bodyslide/SliderDisplay.cpp
 	src/bodyslide/PreviewWindow.cpp
+	src/ui/bodyslide/CBPCCollisionEditor.cpp
 	src/ui/bodyslide/NormalsGenDialog.cpp
 	src/ui/bodyslide/PreviewPanel.cpp
 	src/ui/bodyslide/wxNormalsGenDlg.cpp
@@ -629,11 +634,50 @@ if(WIN32)
 	list(APPEND BSOS_BODYSLIDE_SOURCES BodySlide.rc)
 endif()
 
+# BodyPhysics: previews a body with its head and hair and tunes its physics. It reads BodySlide's projects, presets and
+# settings and is installed next to it.
+set(BSOS_BODYPHYSICS_SOURCES
+	src/bodyphysics/BodyPhysicsApp.cpp
+	src/bodyphysics/BodyPhysicsFrame.cpp
+	src/bodyphysics/ActorScene.cpp
+	src/bodyphysics/ActorSceneEdit.cpp
+	src/bodyphysics/ActorSceneMix.cpp
+	src/bodyphysics/ActorScenePose.cpp
+	src/bodyphysics/FsmpConfig.cpp
+	src/bodyphysics/SaveDialog.cpp
+	src/bodyphysics/ActorSceneSource.cpp
+	src/bodyphysics/PhysicsSourceDialog.cpp
+	src/bodyphysics/LibraryDialog.cpp
+	src/bodyphysics/GenitalPanel.cpp
+	src/bodyphysics/SoftbodyPanel.cpp
+	src/bodyphysics/ActorSceneRegions.cpp
+	src/bodyphysics/BodyPhysicsMcp.cpp
+	src/bodyphysics/BodyPhysicsMcpMotion.cpp
+	src/bodyphysics/FsmpPanel.cpp
+	src/bodyphysics/IntroDialog.cpp
+	src/bodyphysics/SmpXmlEdit.cpp
+	src/bodyphysics/Descriptions.cpp
+	src/bodyphysics/ActorPanel.cpp
+	src/bodyphysics/CbpcPanel.cpp
+	src/bodyphysics/OutfitPanel.cpp
+	src/bodyphysics/SmpPanel.cpp
+	src/bodyphysics/SceneView.cpp
+	src/bodyphysics/ValueRanges.cpp
+	src/bodyphysics/RangeSliders.cpp
+	src/bodyphysics/TrackSlider.cpp
+)
+if(WIN32)
+	list(APPEND BSOS_BODYPHYSICS_SOURCES BodyPhysics.rc)
+endif()
+
 add_executable(OutfitStudio ${BSOS_OUTFIT_STUDIO_SOURCES})
 target_link_libraries(OutfitStudio PRIVATE bsos_project bsos_mcp bsos_ui bsos_render bsos_physics)
 
 add_executable(BodySlide ${BSOS_BODYSLIDE_SOURCES})
 target_link_libraries(BodySlide PRIVATE bsos_ui bsos_render bsos_physics)
+
+add_executable(BodyPhysics ${BSOS_BODYPHYSICS_SOURCES})
+target_link_libraries(BodyPhysics PRIVATE bsos_mcp bsos_ui bsos_render bsos_physics)
 
 if(BSOS_BUILD_TESTS)
 	find_package(Catch2 3 REQUIRED)
@@ -657,6 +701,12 @@ if(BSOS_BUILD_TESTS)
 		tests/AutomationJsonTest.cpp
 		tests/ArchiveTest.cpp
 		tests/BuildSelectionTest.cpp
+		tests/CBPCollisionFileTest.cpp
+		tests/CBPCPhysicsTest.cpp
+		tests/BodyPhysicsEditTest.cpp
+		tests/FsmpConfigTest.cpp
+		src/bodyphysics/FsmpConfig.cpp
+		src/bodyphysics/SmpXmlEdit.cpp
 		tests/HkxFileTest.cpp
 		tests/MaterialFileTest.cpp
 		tests/MainThreadDispatcherTest.cpp
@@ -779,15 +829,20 @@ endif()
 if(MSVC)
 	set_target_properties(OutfitStudio PROPERTIES WIN32_EXECUTABLE ON)
 	set_target_properties(BodySlide PROPERTIES WIN32_EXECUTABLE ON)
+	set_target_properties(BodyPhysics PROPERTIES WIN32_EXECUTABLE ON)
 	target_link_options(OutfitStudio PRIVATE /ignore:4099 /MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/OutfitStudio.manifest)
 	target_link_options(BodySlide PRIVATE /MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/BodySlide.manifest)
+	# The same DPI and long path settings as BodySlide
+	target_link_options(BodyPhysics PRIVATE /MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/BodySlide.manifest)
 elseif(UNIX AND NOT APPLE)
 	target_link_options(OutfitStudio PRIVATE -rdynamic)
 	target_link_options(BodySlide PRIVATE -rdynamic)
+	target_link_options(BodyPhysics PRIVATE -rdynamic)
 endif()
 
 set_target_properties(OutfitStudio PROPERTIES OUTPUT_NAME "OutfitStudio")
 set_target_properties(BodySlide PROPERTIES OUTPUT_NAME "BodySlide")
+set_target_properties(BodyPhysics PROPERTIES OUTPUT_NAME "BodyPhysics")
 
 # Precompiled headers: the standard library, wxWidgets and nifly headers most files include, compiled once per
 # library and program instead of once per file. Only C++ files use them; GL headers are left out because GLEW has
@@ -827,7 +882,7 @@ set(BSOS_PRECOMPILED_HEADER_FILES
 	<NifFile.hpp>
 )
 if(BSOS_PRECOMPILED_HEADERS)
-	set(bsos_pch_targets bsos_core bsos_render bsos_physics bsos_ui bsos_fbx bsos_project bsos_mcp OutfitStudio BodySlide)
+	set(bsos_pch_targets bsos_core bsos_render bsos_physics bsos_ui bsos_fbx bsos_project bsos_mcp OutfitStudio BodySlide BodyPhysics)
 	if(BSOS_BUILD_TESTS)
 		list(APPEND bsos_pch_targets BSOSTests)
 	endif()

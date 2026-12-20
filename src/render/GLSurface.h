@@ -350,6 +350,9 @@ public:
 
 	Mesh* AddVisCircle(const nifly::Vector3& center, const nifly::Vector3& normal, float radius, const std::string& name = "RingMesh");
 	Mesh* AddVis3dSphere(const nifly::Vector3& center, float radius, const nifly::Vector3& color, const std::string& name, bool asMesh = false);
+	// A capsule from a sphere around p1 to a sphere around p2, which may differ in size: the two
+	// hemispheres joined by the cone between their rims. An overlay by that name is reused.
+	Mesh* AddVis3dCapsule(const nifly::Vector3& p1, float radius1, const nifly::Vector3& p2, float radius2, const nifly::Vector3& color, const std::string& name);
 	Mesh* AddVis3dRing(const nifly::Vector3& center, const nifly::Vector3& normal, float holeRadius, float ringRadius, const nifly::Vector3& color, const std::string& name);
 	Mesh* AddVis3dArrow(
 		const nifly::Vector3& origin, const nifly::Vector3& direction, float stemRadius, float pointRadius, float length, const nifly::Vector3& color, const std::string& name);

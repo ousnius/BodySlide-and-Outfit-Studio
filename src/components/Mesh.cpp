@@ -618,6 +618,9 @@ void Mesh::SmoothNormals(const std::unordered_set<int>& vertices) {
 	if (lockNormals || !norms)
 		return;
 
+	// Mostly no normal is locked: then the set isn't looked into per vertex and per corner
+	const bool anyLocked = !lockedNormalIndices.empty();
+
 	// Copy old normals into a working temporary
 	std::vector<Vector3> tnorms(norms.get(), norms.get() + nVerts);
 
@@ -627,7 +630,7 @@ void Mesh::SmoothNormals(const std::unordered_set<int>& vertices) {
 		if (!noVertices && vertices.count(i) == 0)
 			continue;
 
-		if (lockedNormalIndices.count(i) != 0)
+		if ((anyLocked && lockedNormalIndices.count(i) != 0))
 			continue;
 
 		tnorms[i].Zero();
@@ -646,18 +649,18 @@ void Mesh::SmoothNormals(const std::unordered_set<int>& vertices) {
 
 		Vector3 tn = tri.trinormal(verts.get());
 
-		if (bn1 && lockedNormalIndices.count(tri.p1) == 0)
+		if (bn1 && (!anyLocked || lockedNormalIndices.count(tri.p1) == 0))
 			tnorms[tri.p1] += tn;
 
-		if (bn2 && lockedNormalIndices.count(tri.p2) == 0)
+		if (bn2 && (!anyLocked || lockedNormalIndices.count(tri.p2) == 0))
 			tnorms[tri.p2] += tn;
 
-		if (bn3 && lockedNormalIndices.count(tri.p3) == 0)
+		if (bn3 && (!anyLocked || lockedNormalIndices.count(tri.p3) == 0))
 			tnorms[tri.p3] += tn;
 	}
 
 	for (int i = 0; i < nVerts; i++) {
-		if (lockedNormalIndices.count(i) != 0)
+		if ((anyLocked && lockedNormalIndices.count(i) != 0))
 			continue;
 
 		tnorms[i].Normalize();
@@ -676,7 +679,7 @@ void Mesh::SmoothNormals(const std::unordered_set<int>& vertices) {
 			if (!noVertices && vertices.count(key) == 0)
 				continue;
 
-			if (lockedNormalIndices.count(key) != 0)
+			if ((anyLocked && lockedNormalIndices.count(key) != 0))
 				continue;
 
 			const Vector3& n = tnorms[key];

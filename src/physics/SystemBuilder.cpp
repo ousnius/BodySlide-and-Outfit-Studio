@@ -67,7 +67,13 @@ void PreviewBone::readTransform(float timeStep) {
 	// now the pose-to-global transform of the AnimBone, shifted by the
 	// controller's root motion. Scale is treated as a constant 1 (poseScale
 	// is ignored), so upstream's scale-changed branch is dropped entirely.
-	m_currentTransform = btQsTransform(m_system->m_rootMotion * ToBt(m_animBone->xformPoseToGlobal), 1.0f);
+	const nifly::MatTransform* pose = &m_animBone->xformPoseToGlobal;
+	if (m_system->m_kinematicInputs) {
+		auto input = m_system->m_kinematicInputs->find(m_animBone->boneName);
+		if (input != m_system->m_kinematicInputs->end())
+			pose = &input->second;
+	}
+	m_currentTransform = btQsTransform(m_system->m_rootMotion * ToBt(*pose), 1.0f);
 
 	auto current = m_rig.getWorldTransform();
 	auto isStaticOrKinematic = m_rig.isStaticOrKinematicObject();
@@ -431,6 +437,8 @@ hdt::Ref<PreviewSystem> SystemBuilder::Build(const BuildInput& input, std::vecto
 	m_reader = &reader;
 
 	auto system = readSystem();
+	if (system)
+		system->m_xmlName = input.xmlName;
 
 	// The reader only lives for this call
 	m_reader = nullptr;
@@ -545,13 +553,13 @@ hdt::Ref<PreviewSystem> SystemBuilder::readSystem() {
 		return nullptr;
 	}
 
-	// Upstream ran this over TBB above a size threshold and serially below it;
-	// hdt::par::for_each is serial, so there is only one path left.
-	hdt::par::for_each(m_deferredBuilds.begin(), m_deferredBuilds.end(), [](const DeferredBuild& db) {
+	// Upstream ran this over TBB above a size threshold and serially below it.
+	// It runs once per build, so it stays serial here.
+	for (const DeferredBuild& db : m_deferredBuilds) {
 		if (db.vertexShape)
 			db.vertexShape->autoGen();
 		db.body->finishBuild();
-	});
+	}
 
 	m_deferredBuilds.clear();
 
@@ -874,6 +882,24 @@ PreviewBone* SystemBuilder::createBoneFromNodeName(const IDStr& bodyName, const 
 
 		m_mesh->m_bones.push_back(bone);
 		indexBone(bone);
+
+		// A <bone> element gave its values, which can be changed while it runs
+		if (readTemplate) {
+			PreviewSystem::BoneRecord record;
+			record.name = bodyName.str();
+			record.bone = bone;
+			record.values.mass = boneTemplate.m_mass;
+			record.values.inertia = nifly::Vector3(boneTemplate.m_localInertia.x(), boneTemplate.m_localInertia.y(), boneTemplate.m_localInertia.z());
+			record.values.linearDamping = boneTemplate.m_linearDamping;
+			record.values.angularDamping = boneTemplate.m_angularDamping;
+			record.values.friction = boneTemplate.m_friction;
+			record.values.rollingFriction = boneTemplate.m_rollingFriction;
+			record.values.restitution = boneTemplate.m_restitution;
+			record.values.marginMultiplier = boneTemplate.m_marginMultipler;
+			record.values.gravityFactor = boneTemplate.m_gravityFactor;
+			record.values.windFactor = boneTemplate.m_windFactor;
+			m_mesh->m_boneRecords.push_back(record);
+		}
 		return bone;
 	}
 	warn("Node named " + bodyName.str() + " doesn't exist, skipped, no bone created");
@@ -1512,6 +1538,29 @@ hdt::Ref<hdt::Generic6DofConstraint> SystemBuilder::readGenericConstraint() {
 	constraint->getRotationalLimitMotor(0)->m_bounce = cinfo.angularBounce[0];
 	constraint->getRotationalLimitMotor(1)->m_bounce = cinfo.angularBounce[1];
 	constraint->getRotationalLimitMotor(2)->m_bounce = cinfo.angularBounce[2];
+
+	// The values the XML gave, which can be changed while it runs
+	auto toVector = [](const btVector3& v) { return nifly::Vector3(v.x(), v.y(), v.z()); };
+	PreviewSystem::JointRecord record;
+	record.bodyA = bodyAName.str();
+	record.bodyB = bodyBName.str();
+	record.constraint = constraint.get();
+	record.values.linearLowerLimit = toVector(cinfo.linearLowerLimit);
+	record.values.linearUpperLimit = toVector(cinfo.linearUpperLimit);
+	record.values.angularLowerLimit = toVector(cinfo.angularLowerLimit);
+	record.values.angularUpperLimit = toVector(cinfo.angularUpperLimit);
+	record.values.linearStiffness = toVector(cinfo.linearStiffness);
+	record.values.angularStiffness = toVector(cinfo.angularStiffness);
+	record.values.linearDamping = toVector(cinfo.linearDamping);
+	record.values.angularDamping = toVector(cinfo.angularDamping);
+	record.values.linearEquilibrium = toVector(cinfo.linearEquilibrium);
+	record.values.angularEquilibrium = toVector(cinfo.angularEquilibrium);
+	record.values.linearBounce = toVector(cinfo.linearBounce);
+	record.values.angularBounce = toVector(cinfo.angularBounce);
+	record.linearStiffnessLimited = cinfo.linearStiffnessLimited;
+	record.angularStiffnessLimited = cinfo.angularStiffnessLimited;
+	record.springDampingLimited = cinfo.springDampingLimited;
+	m_mesh->m_jointRecords.push_back(record);
 
 	return constraint;
 }

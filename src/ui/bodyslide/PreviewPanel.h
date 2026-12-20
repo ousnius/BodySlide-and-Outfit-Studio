@@ -34,6 +34,22 @@ struct PreviewProjectEntry {
 	std::string setName;
 };
 
+// A collision sphere or capsule shown on the preview, in NIF global coordinates
+struct PreviewCollisionShape {
+	nifly::Vector3 p1;
+	float r1 = 0.0f;
+	// The other end, for a capsule
+	nifly::Vector3 p2;
+	float r2 = 0.0f;
+	bool capsule = false;
+	nifly::Vector3 color;
+	float alpha = 0.4f;
+	std::string nodeName;
+	// Which shape of the collision file this is
+	int nodeIndex = -1;
+	int shapeIndex = -1;
+};
+
 wxDECLARE_EVENT(EVT_PREVIEW_POPOUT, wxCommandEvent);
 
 class PreviewPanel : public wxPanel {
@@ -56,6 +72,17 @@ class PreviewPanel : public wxPanel {
 	wxWeakRef<wxChoice> physicsWindDir;
 	int physicsWindStrength = 0;
 	int physicsWindDirIndex = 0;
+	wxCheckBox* cbpcPhysicsCheckbox = nullptr;
+	wxCheckBox* collisionCheckbox = nullptr;
+	wxButton* collisionLoadButton = nullptr;
+	wxButton* collisionEditButton = nullptr;
+	// The overlays drawing the collision shapes, by shape index. The name says whether it's a
+	// sphere or a capsule, so a shape that changes kind gets a new mesh.
+	std::vector<std::string> collisionOverlayNames;
+	// The shapes drawn, for picking them with the mouse
+	std::vector<PreviewCollisionShape> collisionShapes;
+	// The editor window, a CBPCCollisionEditor. Made on demand under the window the preview is in.
+	wxWeakRef<wxFrame> collisionEditor;
 	wxStaticText* poseLabel = nullptr;
 	wxChoice* poseChoice = nullptr;
 	wxButton* animationButton = nullptr;
@@ -128,6 +155,30 @@ public:
 	void OnShowReference(wxCommandEvent& event);
 	void OnShowHelperShapes(wxCommandEvent& event);
 	void OnPopout(wxCommandEvent& event);
+
+	void OnCbpcPhysics(wxCommandEvent& event);
+	// Reflects whether the CBPC simulation runs
+	void SetCbpcPhysicsChecked(bool checked);
+
+	void OnCollisionCheck(wxCommandEvent& event);
+	void OnCollisionLoad(wxCommandEvent& event);
+	// Asks for a CBPC collision config file and loads it. False if none was loaded.
+	bool ChooseCollisionFile();
+	// Reflects the loaded collision file in the tool tips and the check box
+	void UpdateCollisionControls();
+	// Replaces the collision shapes drawn on the preview. Doesn't render.
+	void SetCollisionShapes(const std::vector<PreviewCollisionShape>& shapes);
+	void ClearCollisionShapes();
+	void OnCollisionEdit(wxCommandEvent& event);
+	void DestroyCollisionEditor();
+	// The loaded collision file or its selection changed, which the controls and the editor show
+	void CollisionStateChanged();
+	// Selects the collision shape under the mouse. Clicking again where the selected one is picks
+	// the next one behind it. False if there's none there.
+	bool PickCollisionShape(int x, int y);
+	// Moves the weight slider and shows the preview at that weight. False if the preview has no
+	// weight slider.
+	bool SetWeightValue(int newWeight);
 
 	void OnPhysics(wxCommandEvent& event);
 	void OnPhysicsWindButton(wxCommandEvent& event);
@@ -360,12 +411,18 @@ class PreviewCanvas : public wxGLCanvas {
 	PreviewPanel* previewPanel = nullptr;
 	bool firstPaint = true;
 	wxPoint lastMousePosition;
+	// Where the left button went down, and whether the mouse moved far enough since to be a drag
+	// rather than a click
+	wxPoint leftDownPosition;
+	bool leftDragged = false;
 
 public:
 	PreviewCanvas(PreviewPanel* pp, const wxGLAttributes& attribs);
 
 	void OnPaint(wxPaintEvent& event);
 	void OnKeyUp(wxKeyEvent& event);
+	void OnLeftDown(wxMouseEvent& event);
+	void OnLeftUp(wxMouseEvent& event);
 	void OnMotion(wxMouseEvent& event);
 	void OnMouseWheel(wxMouseEvent& event);
 	void OnResized(wxSizeEvent& event);

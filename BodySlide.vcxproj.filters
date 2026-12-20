@@ -775,6 +775,9 @@
     <ClInclude Include="src\ui\wxStateButton.h">
       <Filter>UI</Filter>
     </ClInclude>
+    <ClInclude Include="src\ui\JoystickSlider.h">
+      <Filter>UI</Filter>
+    </ClInclude>
     <ClInclude Include="src\utils\ConfigurationManager.h">
       <Filter>Utilities</Filter>
     </ClInclude>
@@ -788,6 +791,9 @@
       <Filter>Libraries</Filter>
     </ClInclude>
     <ClInclude Include="src\components\Anim.h">
+      <Filter>Components</Filter>
+    </ClInclude>
+    <ClInclude Include="src\components\CBPCPhysics.h">
       <Filter>Components</Filter>
     </ClInclude>
     <ClInclude Include="src\render\GLExtensions.h">
@@ -804,6 +810,9 @@
     </ClInclude>
     <ClInclude Include="src\render\GLOffscreenBuffer.h">
       <Filter>Rendering</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\bodyslide\CBPCCollisionEditor.h">
+      <Filter>UI\BodySlide</Filter>
     </ClInclude>
     <ClInclude Include="src\ui\bodyslide\NormalsGenDialog.h">
       <Filter>UI\BodySlide</Filter>
@@ -1932,6 +1941,9 @@
     <ClCompile Include="src\bodyslide\BodySlideAppSliders.cpp">
       <Filter>BodySlide</Filter>
     </ClCompile>
+    <ClCompile Include="src\bodyslide\BodySlideAppPreviewCollision.cpp">
+      <Filter>BodySlide</Filter>
+    </ClCompile>
     <ClCompile Include="src\bodyslide\BodySlideAppPreviewMotion.cpp">
       <Filter>BodySlide</Filter>
     </ClCompile>
@@ -1971,6 +1983,9 @@
     <ClCompile Include="src\ui\wxStateButton.cpp">
       <Filter>UI</Filter>
     </ClCompile>
+    <ClCompile Include="src\ui\JoystickSlider.cpp">
+      <Filter>UI</Filter>
+    </ClCompile>
     <ClCompile Include="src\utils\ConfigurationManager.cpp">
       <Filter>Utilities</Filter>
     </ClCompile>
@@ -1981,6 +1996,9 @@
       <Filter>Utilities</Filter>
     </ClCompile>
     <ClCompile Include="src\components\Anim.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\components\CBPCPhysics.cpp">
       <Filter>Components</Filter>
     </ClCompile>
     <ClCompile Include="src\render\GLExtensions.cpp">
@@ -2000,6 +2018,9 @@
     </ClCompile>
     <ClCompile Include="src\render\MeshBuffers.cpp">
       <Filter>Rendering</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\bodyslide\CBPCCollisionEditor.cpp">
+      <Filter>UI\BodySlide</Filter>
     </ClCompile>
     <ClCompile Include="src\ui\bodyslide\NormalsGenDialog.cpp">
       <Filter>UI\BodySlide</Filter>
@@ -2261,6 +2282,9 @@
     <ClInclude Include="src\physics\PumpClock.h">
       <Filter>Physics</Filter>
     </ClInclude>
+    <ClInclude Include="src\files\CBPCollisionFile.h">
+      <Filter>Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\files\GameDataStream.h">
       <Filter>Files</Filter>
     </ClInclude>
@@ -2309,6 +2333,9 @@
     <ClInclude Include="src\utils\MainThreadDispatcher.h">
       <Filter>Utilities</Filter>
     </ClInclude>
+    <ClCompile Include="src\files\CBPCollisionFile.cpp">
+      <Filter>Files</Filter>
+    </ClCompile>
     <ClCompile Include="src\files\GameDataStream.cpp">
       <Filter>Files</Filter>
     </ClCompile>

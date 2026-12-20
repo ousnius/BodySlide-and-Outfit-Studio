@@ -135,6 +135,11 @@ public:
 	// Simulated replacement pose transforms, owned by the controller.
 	PoseOverrideMap* m_poseOverrides = nullptr;
 
+	// Where another simulation (CBPC) moved bones to, read in place of the
+	// skeleton's pose for the bones it has, like the game's nodes carry every
+	// plugin's changes. Owned by the controller's user; null for none.
+	const PoseOverrideMap* m_kinematicInputs = nullptr;
+
 	bool m_initialized = false;
 
 	// angular velocity damper (upstream: SkyrimPhysicsWorld config values)
@@ -143,6 +148,25 @@ public:
 	bool m_unclampedResets = true;
 	float m_unclampedResetAngle = 120.0f;
 	btQuaternion m_lastRootRotation = btQuaternion::getIdentity();
+
+	// The XML the system was built from, and the values it gave, for changing them while it runs
+	std::string m_xmlName;
+	struct BoneRecord {
+		std::string name;
+		PreviewBone* bone = nullptr;
+		SmpBoneValues values;
+	};
+	struct JointRecord {
+		std::string bodyA;
+		std::string bodyB;
+		hdt::Generic6DofConstraint* constraint = nullptr;
+		SmpJointValues values;
+		bool linearStiffnessLimited = true;
+		bool angularStiffnessLimited = true;
+		bool springDampingLimited = true;
+	};
+	std::vector<BoneRecord> m_boneRecords;
+	std::vector<JointRecord> m_jointRecords;
 };
 
 // Inputs for building one physics system from one XML file. Vertices,
