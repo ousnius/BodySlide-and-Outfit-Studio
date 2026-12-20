@@ -45,6 +45,9 @@ Vector3 ReadVec(const json& args, const char* name) {
 	const json* value = McpArgs::Find(args, name);
 	if (!value || !value->is_array() || value->size() != 3)
 		McpArgs::Wrong(name, "an array of three numbers [x, y, z]");
+	for (auto& item : *value)
+		if (!item.is_number() || !std::isfinite(item.get<float>()))
+			McpArgs::Wrong(name, "an array of three numbers [x, y, z]");
 	return Vector3((*value)[0].get<float>(), (*value)[1].get<float>(), (*value)[2].get<float>());
 }
 
@@ -343,6 +346,13 @@ void BodyPhysicsMcp::AddCbpcTools() {
 			 std::vector<std::string> sections{section};
 			 if (!mirror.empty())
 				 sections.push_back(mirror);
+			 // Every setting is looked up before any changes: a name that's wrong leaves the section as it was
+			 for (auto& [key, value] : values) {
+				 float v0 = 0.0f;
+				 float v100 = 0.0f;
+				 if (!scene.GetCbpcSetting(section, key, v0, v100))
+					 throw McpToolError("The section '" + section + "' has no setting '" + key + "'. get_cbpc_settings lists them.");
+			 }
 			 scene.BeginEdit(ActorScene::EditCbpcPhysics, "MCP: " + section, sections);
 			 json changed = json::object();
 			 for (auto& [key, value] : values) {
@@ -554,11 +564,15 @@ void BodyPhysicsMcp::AddCollisionTools() {
 			 const int weights = Weights(args);
 			 const bool mirror = McpArgs::Bool(args, "mirror", false);
 
+			 // Everything is read before anything changes: an argument that's wrong leaves the shape as it was
+			 const Vector3 move = McpArgs::Has(args, "move") ? ReadVec(args, "move") : Vector3();
+			 const float radiusMove = McpArgs::Float(args, "radius_change", 0.0f);
+			 const Vector3 setOffset = McpArgs::Has(args, "set_offset") ? ReadVec(args, "set_offset") : Vector3();
+			 const float setRadius = McpArgs::Float(args, "set_radius", 0.0f);
+
 			 scene.BeginEdit(ActorScene::EditCollision, "MCP: shape of " + nodes[nodeIndex].name);
-			 if (McpArgs::Has(args, "move") || McpArgs::Has(args, "radius_change")) {
-				 const Vector3 move = McpArgs::Has(args, "move") ? ReadVec(args, "move") : Vector3();
-				 scene.EditCollisionShape(nodeIndex, shapeIndex, ends, weights, move, McpArgs::Float(args, "radius_change", 0.0f), mirror);
-			 }
+			 if (McpArgs::Has(args, "move") || McpArgs::Has(args, "radius_change"))
+				 scene.EditCollisionShape(nodeIndex, shapeIndex, ends, weights, move, radiusMove, mirror);
 			 // Absolute values: the change from what each end and weight has now
 			 if (McpArgs::Has(args, "set_offset") || McpArgs::Has(args, "set_radius")) {
 				 for (int e = 0; e < 2; e++) {
@@ -570,9 +584,9 @@ void BodyPhysicsMcp::AddCollisionTools() {
 						 const auto& shape = scene.GetCollisionFile()->GetNodes()[nodeIndex].shapes[shapeIndex];
 						 if (e == 1 && !shape.capsule)
 							 continue;
-						 const Vector3 offsetChange = McpArgs::Has(args, "set_offset") ? ReadVec(args, "set_offset") - shape.points[e].offset[w] : Vector3();
-						 const float radiusChange = McpArgs::Has(args, "set_radius") ? McpArgs::Float(args, "set_radius", 0.0f) - shape.points[e].radius[w] : 0.0f;
-						 scene.EditCollisionShape(nodeIndex, shapeIndex, 1 << e, 1 << w, offsetChange, radiusChange, mirror);
+						 const Vector3 offsetChange = McpArgs::Has(args, "set_offset") ? setOffset - shape.points[e].offset[w] : Vector3();
+						 const float radiusChange = McpArgs::Has(args, "set_radius") ? setRadius - shape.points[e].radius[w] : 0.0f;
+						 scene.EditCollisionShape(nodeIndex, shapeIndex, 1 << e, 1 << w, offsetChange, radiusChange, mirror, true);
 					 }
 				 }
 			 }

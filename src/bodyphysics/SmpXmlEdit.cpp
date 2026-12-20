@@ -21,10 +21,16 @@ bool IsSpace(char c) {
 }
 
 std::string FormatValue(float value) {
-	char buffer[32];
-	std::snprintf(buffer, sizeof(buffer), "%.4f", value);
+	// Six significant digits: four decimals made 0.00625 into 0.0063, and a small mass into 0
+	char buffer[48];
+	std::snprintf(buffer, sizeof(buffer), "%.6g", value);
 	std::string text = buffer;
-	text.erase(text.find_last_not_of('0') + 1);
+	if (text.find_first_of("eE") != std::string::npos) {
+		std::snprintf(buffer, sizeof(buffer), "%.10f", value);
+		text = buffer;
+	}
+	if (text.find('.') != std::string::npos)
+		text.erase(text.find_last_not_of('0') + 1);
 	if (!text.empty() && text.back() == '.')
 		text.pop_back();
 	if (text == "-0")

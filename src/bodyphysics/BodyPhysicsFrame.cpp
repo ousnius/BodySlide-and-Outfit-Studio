@@ -25,6 +25,7 @@ See the included LICENSE file
 
 #include <wx/aboutdlg.h>
 #include <wx/dirdlg.h>
+#include <wx/display.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
 #include <wx/notebook.h>
@@ -80,6 +81,17 @@ public:
 		BodyPhysicsConfig.SetValue(configKey, static_cast<int>(index));
 		if (onChanged)
 			onChanged(book->GetPage(index));
+	}
+
+	// Shows or hides a page's button. A hidden page that was picked gives way to the first one.
+	void SetPageShown(const wxWindow* page, bool shown) {
+		const int index = book->FindPage(page);
+		if (index == wxNOT_FOUND || buttons[static_cast<size_t>(index)]->IsShown() == shown)
+			return;
+		buttons[static_cast<size_t>(index)]->Show(shown);
+		Layout();
+		if (!shown && book->GetSelection() == index)
+			SetSelection(0);
 	}
 
 	// The index of a page, or -1
@@ -194,10 +206,12 @@ BodyPhysicsFrame::BodyPhysicsFrame()
 	physicsPages = new SubPages(notebook, "Window/PhysicsPage");
 	cbpcPanel = new CbpcPanel(physicsPages->Book(), scene.get(), view);
 	smpPanel = new SmpPanel(physicsPages->Book(), scene.get());
-	softbodyPanel = new SoftbodyPanel(physicsPages->Book(), scene.get());
+	softbodyPage = new SmpPanel(physicsPages->Book(), scene.get(), SmpPanel::Kind::Softbody);
+	softbodyPanel = new SoftbodyPanel(softbodyPage, scene.get());
+	softbodyPage->SetHeader(softbodyPanel);
 	physicsPages->AddPage(cbpcPanel, _("CBPC"), _("CBPC's bounce and collisions: the settings of the bones, the collision shapes, the presets mixed in."));
 	physicsPages->AddPage(smpPanel, _("SMP"), _("HDT-SMP's physics XMLs: the bones and the joints between them."));
-	physicsPages->AddPage(softbodyPanel, _("Softbody"), _("GT Softbody's bodies, whose own XML is the body's physics."));
+	physicsPages->AddPage(softbodyPage, _("Softbody"), _("GT Softbody's bodies, whose own XML is the body's physics: its bones and joints."));
 	physicsPages->RestoreSelection();
 	// The Physics overlay shows the nodes of the page picked here
 	auto physicsFocus = [this]() {
@@ -206,12 +220,46 @@ BodyPhysicsFrame::BodyPhysicsFrame()
 			const wxWindow* page = physicsPages->GetCurrentPage();
 			focus = page == cbpcPanel ? PhysicsFocus::Cbpc
 				: page == smpPanel ? PhysicsFocus::Smp
-				: page == softbodyPanel ? PhysicsFocus::Softbody
+				: page == softbodyPage ? PhysicsFocus::Softbody
 				: PhysicsFocus::All;
 		}
 		scene->SetPhysicsFocus(focus);
 	};
-	physicsPages->onChanged = [physicsFocus](wxWindow*) { physicsFocus(); };
+	// The page picked is also the physics the body runs: CBPC on its page, SMP on the SMP and Softbody pages
+	smpPanel->pageMode = [this]() {
+		if (!notebook || notebook->GetCurrentPage() != physicsPages)
+			return -1;
+		const wxWindow* page = physicsPages->GetCurrentPage();
+		return page == cbpcPanel ? 0 : page == smpPanel || page == softbodyPage ? 1 : -1;
+	};
+	auto physicsMode = [this]() {
+		const int mode = smpPanel->pageMode();
+		if (mode < 0 || !scene->GetPart(PartKind::Body))
+			return;
+		const bool wasSmp = scene->GetBodyMode() == BodyMode::Smp;
+		ApplyPageBody();
+		smpPanel->SetBodyMode(mode == 1);
+		// Coming from SMP, CBPC takes over the body: it simulates, like SMP does on its pages
+		if (mode == 0 && wasSmp && !scene->IsCbpcRunning())
+			cbpcPanel->SetPhysics(true);
+	};
+	// The SMP controls of the page shown, which weren't kept up while it was hidden
+	auto syncShownPage = [this]() {
+		if (notebook->GetCurrentPage() != physicsPages)
+			return;
+		const wxWindow* page = physicsPages->GetCurrentPage();
+		if (page == smpPanel)
+			smpPanel->SyncSmp();
+		else if (page == softbodyPage) {
+			softbodyPanel->Sync();
+			softbodyPage->SyncSmp();
+		}
+	};
+	physicsPages->onChanged = [physicsFocus, physicsMode, syncShownPage](wxWindow*) {
+		physicsFocus();
+		physicsMode();
+		syncShownPage();
+	};
 
 	// Engine: what the physics engines do for every body, the game's frame rate for CBPC and FSMP's settings
 	enginePage = new wxPanel(notebook);
@@ -224,10 +272,13 @@ BodyPhysicsFrame::BodyPhysicsFrame()
 	notebook->AddPage(actorPages, _("Actor"));
 	notebook->AddPage(physicsPages, _("Physics"));
 	notebook->AddPage(enginePage, _("Engine"));
-	notebook->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this, physicsFocus](wxBookCtrlEvent& event) {
+	notebook->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, [this, physicsFocus, physicsMode, syncShownPage](wxBookCtrlEvent& event) {
 		event.Skip();
 		BodyPhysicsConfig.SetValue("Window/MainTab", event.GetSelection());
 		physicsFocus();
+		physicsMode();
+		// Once the tab is on screen
+		CallAfter(syncShownPage);
 		if (notebook->GetPage(static_cast<size_t>(event.GetSelection())) == enginePage) {
 			fsmpPanel->Sync();
 			SyncGameFps();
@@ -256,8 +307,10 @@ BodyPhysicsFrame::BodyPhysicsFrame()
 	scene->onPhysicsChanged = [this]() {
 		cbpcPanel->SyncPhysics();
 		smpPanel->SyncSmp();
+		softbodyPage->SyncSmp();
 		actorPanel->SyncSmp();
 		softbodyPanel->Sync();
+		UpdatePhysicsPages();
 		view->SyncPhysicsBar();
 		view->SetGameFps(scene->GetCbpcGameFps());
 		if (gameFpsSpin && gameFpsSpin->GetValue() != scene->GetCbpcGameFps())
@@ -274,13 +327,16 @@ BodyPhysicsFrame::BodyPhysicsFrame()
 		SyncGameFps();
 	};
 	view->SetPhysicsHandlers(std::move(physicsHandlers));
-	softbodyPanel->onEditBones = [this]() {
-		ShowPanel(smpPanel);
-		smpPanel->SyncSmp();
-	};
 	softbodyPanel->onPresetChosen = [this](const std::string& path) {
 		if (smpPanel->SaveOrDiscard())
 			SetSmpSource(path);
+	};
+	// The other sex has other CBPC files: the changes are saved while the actor is still the one they were made for
+	actorPanel->onSexChanging = [this]() {
+		if (!cbpcPanel->SaveOrDiscard())
+			return false;
+		cbpcPanel->changesHandled = true;
+		return true;
 	};
 	actorPanel->onSexChanged = [this]() {
 		outfitPanel->LoadSavedOutfits();
@@ -298,6 +354,7 @@ BodyPhysicsFrame::BodyPhysicsFrame()
 	scene->onBodyChanged = [this]() {
 		actorPanel->SyncBody();
 		smpPanel->SyncSmp();
+		softbodyPage->SyncSmp();
 		softbodyPanel->Sync();
 	};
 	// A bone clicked in the view opens its page
@@ -306,8 +363,16 @@ BodyPhysicsFrame::BodyPhysicsFrame()
 		cbpcPanel->SyncCollision();
 	};
 	scene->onSmpBonePicked = [this]() {
-		ShowPanel(smpPanel);
-		smpPanel->SyncSmp();
+		// On the Softbody page its own controls take the bone
+		if (physicsPages->GetCurrentPage() == softbodyPage) {
+			ShowPanel(softbodyPage);
+			softbodyPage->SyncSmp();
+		}
+		else {
+			ShowPanel(smpPanel);
+			smpPanel->SyncSmp();
+			softbodyPage->SyncSmp();
+		}
 	};
 	scene->onUndoChanged = [this]() { SyncUndoMenu(); };
 	mcp->onChanged = [this]() {
@@ -346,8 +411,10 @@ BodyPhysicsFrame::BodyPhysicsFrame()
 
 	const wxSize defaultSize = FromDIP(wxSize(1400, 900));
 	SetSize(BodyPhysicsConfig.GetIntValue("Window.width", defaultSize.GetWidth()), BodyPhysicsConfig.GetIntValue("Window.height", defaultSize.GetHeight()));
-	if (BodyPhysicsConfig.Exists("Window.x"))
-		SetPosition(wxPoint(BodyPhysicsConfig.GetIntValue("Window.x"), BodyPhysicsConfig.GetIntValue("Window.y")));
+	// Where it was, unless that's on a screen that isn't there any more
+	const wxPoint savedPos(BodyPhysicsConfig.GetIntValue("Window.x"), BodyPhysicsConfig.GetIntValue("Window.y"));
+	if (BodyPhysicsConfig.Exists("Window.x") && wxDisplay::GetFromPoint(savedPos + wxPoint(GetSize().GetWidth() / 2, FromDIP(20))) != wxNOT_FOUND)
+		SetPosition(savedPos);
 	else
 		Centre();
 	if (BodyPhysicsConfig.GetBoolValue("Window.maximized"))
@@ -621,6 +688,7 @@ void BodyPhysicsFrame::SaveAll() {
 	cbpcPanel->SyncCollision();
 	cbpcPanel->SyncPhysics();
 	smpPanel->SyncSmp();
+	softbodyPage->SyncSmp();
 	fsmpPanel->Sync();
 }
 
@@ -643,7 +711,7 @@ void BodyPhysicsFrame::ExportGroup(int group) {
 		ok = scene->ExportCbpcPhysics(folder, error);
 	if (ok && (group == GroupCollision || (group == GroupAll && scene->GetCollisionFile())))
 		ok = scene->ExportCollision(folder, error);
-	if (ok && (group == GroupSmp || (group == GroupAll && scene->IsSmpRunning())))
+	if (ok && (group == GroupSmp || (group == GroupAll && (scene->IsSmpRunning() || !scene->GetModifiedSmpXmls().empty()))))
 		ok = scene->ExportSmpXmls(folder, error);
 	if (ok && (group == GroupFsmp || group == GroupAll))
 		ok = scene->ExportFsmp(folder, error);
@@ -782,6 +850,7 @@ void BodyPhysicsFrame::OnUndo(bool redo) {
 	cbpcPanel->SyncCollision();
 	cbpcPanel->SyncPhysics();
 	smpPanel->SyncSmp();
+	softbodyPage->SyncSmp();
 	SyncUndoMenu();
 }
 
@@ -821,6 +890,8 @@ void BodyPhysicsFrame::OnViewReady() {
 	fsmpPanel->Sync();
 	SyncGameFps();
 	softbodyPanel->Sync();
+	// The body of the page the window opens on
+	ApplyPageBody();
 	view->SyncPhysicsBar();
 	view->Render();
 
@@ -1117,11 +1188,83 @@ bool BodyPhysicsFrame::SaveOrDiscardPhysics() {
 	return cbpcPanel->SaveOrDiscard() && smpPanel->SaveOrDiscard();
 }
 
+void BodyPhysicsFrame::ApplyPageBody() {
+	if (!scene->IsFemale() || !scene->GetPart(PartKind::Body) || notebook->GetCurrentPage() != physicsPages)
+		return;
+
+	const bool onSoftbodyPage = physicsPages->GetCurrentPage() == softbodyPage;
+	const std::string body = scene->GetBodySet();
+	const bool softbodyBody = ActorScene::IsSoftbodyBody(body);
+	const std::string object = scene->GetSmpObject();
+	const bool softbodyObject = !object.empty() && ActorScene::IsSoftbodyCollisionObject(object);
+
+	std::string newBody;
+	if (onSoftbodyPage && !softbodyBody) {
+		// The Softbody body worn last, or the first there is
+		const auto bodies = scene->GetSoftbodyBodies();
+		if (!bodies.empty()) {
+			plainBody = body;
+			const std::string last = BodyPhysicsConfig["Softbody/Body"];
+			newBody = std::find(bodies.begin(), bodies.end(), last) != bodies.end() ? last : bodies.front();
+		}
+	}
+	else if (!onSoftbodyPage && softbodyBody) {
+		BodyPhysicsConfig.SetValue("Softbody/Body", body);
+		newBody = plainBody.empty() ? scene->GetDefaultBody(Sex::Female) : plainBody;
+		if (ActorScene::IsSoftbodyBody(newBody))
+			newBody.clear();
+	}
+
+	bool changed = false;
+	wxBusyCursor busy;
+
+	// 3BA's SMP object is the other kind's physics on the Softbody page, Softbody's collision object on the others
+	if (onSoftbodyPage && (softbodyBody || !newBody.empty()) && !object.empty() && !softbodyObject) {
+		plainObject = object;
+		objectSwapped = true;
+		const auto objects = scene->GetSoftbodyCollisionObjects();
+		const std::string last = BodyPhysicsConfig["Softbody/Object"];
+		scene->SetSmpObject(std::find(objects.begin(), objects.end(), last) != objects.end() ? last : std::string());
+		changed = true;
+	}
+	else if (!onSoftbodyPage && (softbodyObject || (objectSwapped && object.empty()))) {
+		BodyPhysicsConfig.SetValue("Softbody/Object", object);
+		scene->SetSmpObject(objectSwapped ? plainObject : scene->GetDefaultSmpObject());
+		objectSwapped = false;
+		changed = true;
+	}
+
+	if (!newBody.empty() && newBody != body) {
+		scene->LoadBody(newBody);
+		changed = true;
+	}
+
+	if (changed && scene->onBodyChanged)
+		scene->onBodyChanged();
+}
+
+void BodyPhysicsFrame::UpdatePhysicsPages() {
+	const Part* body = scene->GetPart(PartKind::Body);
+	if (!body)
+		return;
+
+	// SMP: a body with SMP physics is installed (3BA's SMP objects, HIMBO's SMP bodies, a body whose mesh links an XML like
+	// BHUNP's), or something worn has SMP physics to edit
+	const bool smp = !scene->GetSmpObjectChoices().empty() || body->hasSmpLinks || !scene->GetSmpBones().empty();
+	// Softbody: its bodies are among BodySlide's projects, or its XMLs in the load order
+	const bool softbody = scene->HasSoftbody() || (scene->IsFemale() && (!scene->GetSoftbodyBodies().empty() || !scene->FindSoftbodyXmls().empty()));
+
+	physicsPages->SetPageShown(smpPanel, smp);
+	physicsPages->SetPageShown(softbodyPage, softbody);
+}
+
 void BodyPhysicsFrame::SyncPhysicsPanels() {
+	UpdatePhysicsPages();
 	cbpcPanel->SyncCollision();
 	cbpcPanel->SyncPhysics();
 	cbpcPanel->SyncPresets();
 	smpPanel->SyncSmp();
+	softbodyPage->SyncSmp();
 	actorPanel->SyncSmp();
 	softbodyPanel->Sync();
 	view->Render();

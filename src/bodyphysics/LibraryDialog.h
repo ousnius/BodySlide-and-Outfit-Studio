@@ -38,7 +38,7 @@ public:
 	static const std::vector<LibraryEntry>& Get(wxWindow* parent, bool rescan = false);
 
 private:
-	static std::vector<LibraryEntry> Scan(wxWindow* parent);
+	static std::vector<LibraryEntry> Scan(wxWindow* parent, bool* aborted = nullptr);
 	static bool ReadCache(std::vector<LibraryEntry>& entries);
 	static void WriteCache(const std::vector<LibraryEntry>& entries);
 };

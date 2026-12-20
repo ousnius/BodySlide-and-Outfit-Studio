@@ -15,6 +15,7 @@ See the included LICENSE file
 #include <fstream>
 #include <string>
 
+#include <wx/dir.h>
 #include <wx/dirdlg.h>
 #include <wx/filename.h>
 #include <wx/msgdlg.h>
@@ -107,7 +108,67 @@ wxString BodyPhysicsApp::FindMo2Instance() const {
 	if (!saved.empty() && wxFileName(saved, "ModOrganizer.ini").FileExists())
 		return saved;
 
-	return {};
+	// A global instance keeps its ModOrganizer.ini in %LOCALAPPDATA%\ModOrganizer\<name>: the one whose game is the
+	// one in use. Looked for once.
+	static bool looked = false;
+	static wxString global;
+	if (!looked && !Config["GameDataPath"].empty()) {
+		looked = true;
+		wxFileName game = wxFileName::DirName(wxString::FromUTF8(Config["GameDataPath"]));
+		if (game.GetDirCount() > 0)
+			game.RemoveLastDir();
+		const wxString gameFolder = game.GetPath();
+		const wxString root = wxStandardPaths::Get().GetUserLocalDataDir().BeforeLast('\\') + "\\ModOrganizer";
+		wxDir dir(root);
+		wxString name;
+		for (bool more = !gameFolder.empty() && wxDirExists(root) && dir.IsOpened() && dir.GetFirst(&name, wxEmptyString, wxDIR_DIRS); more && global.empty(); more = dir.GetNext(&name)) {
+			std::ifstream file(wxFileName(root + "\\" + name, "ModOrganizer.ini").GetFullPath().fn_str());
+			std::string line;
+			std::string base;
+			std::string mods;
+			bool sameGame = false;
+			while (std::getline(file, line)) {
+				if (!line.empty() && line.back() == '\r')
+					line.pop_back();
+				if (line.compare(0, 15, "base_directory=") == 0)
+					base = line.substr(15);
+				else if (line.compare(0, 14, "mod_directory=") == 0)
+					mods = line.substr(14);
+				if (line.compare(0, 9, "gamePath=") != 0)
+					continue;
+				// gamePath=@ByteArray(D:\\Games\\Skyrim) or a plain path
+				wxString path = wxString::FromUTF8(line.substr(9));
+				path.Trim();
+				if (path.StartsWith("@ByteArray(") && path.EndsWith(")"))
+					path = path.Mid(11, path.length() - 12);
+				path.Replace("\\\\", "\\");
+				path.Replace("/", "\\");
+				sameGame = wxFileName::DirName(path).SameAs(wxFileName::DirName(gameFolder));
+			}
+
+			// Only the instance BodyPhysics is installed in: one left on the disk for the same game, with the
+			// tools installed another way, isn't where the game reads from
+			if (!sameGame)
+				continue;
+			if (base.empty())
+				base = (root + "\\" + name).ToUTF8().data();
+			if (mods.empty())
+				mods = base + "\\mods";
+			const size_t at = mods.find("%BASE_DIR%");
+			if (at != std::string::npos)
+				mods.replace(at, 10, base);
+			wxString modsFolder = wxString::FromUTF8(mods);
+			modsFolder.Replace("/", "\\");
+			modsFolder.Replace("\\\\", "\\");
+			if (!modsFolder.EndsWith("\\"))
+				modsFolder += "\\";
+			if (wxString::FromUTF8(appDir).Lower().StartsWith(modsFolder.Lower()))
+				global = root + "\\" + name;
+		}
+		if (!global.empty())
+			wxLogMessage("Mod Organizer instance (global): %s", global);
+	}
+	return global;
 }
 
 wxString BodyPhysicsApp::FindMo2ModsFolder() const {
@@ -118,16 +179,36 @@ wxString BodyPhysicsApp::FindMo2ModsFolder() const {
 	// mod_directory=D:/Games/X/mods, when it isn't the instance's mods folder
 	std::ifstream file(wxFileName(instance, "ModOrganizer.ini").GetFullPath().fn_str());
 	std::string line;
+	std::string mods;
+	std::string base;
 	while (std::getline(file, line)) {
+		if (!line.empty() && line.back() == '\r')
+			line.pop_back();
 		const std::string key = "mod_directory=";
+		const std::string baseKey = "base_directory=";
 		if (line.compare(0, key.size(), key) == 0) {
-			std::string path = line.substr(key.size());
-			if (!path.empty() && path.find("%BASE_DIR%") == std::string::npos)
-				return wxString::FromUTF8(path);
+			mods = line.substr(key.size());
+		}
+		else if (line.compare(0, baseKey.size(), baseKey) == 0) {
+			base = line.substr(baseKey.size());
 		}
 	}
 
-	return instance + "\\mods";
+	// base_directory= moves the instance's folders, and %BASE_DIR% stands for it
+	if (base.empty())
+		base = instance.ToUTF8().data();
+	if (mods.empty())
+		mods = base + "\\mods";
+	const std::string token = "%BASE_DIR%";
+	const size_t at = mods.find(token);
+	if (at != std::string::npos)
+		mods.replace(at, token.size(), base);
+
+	wxString path = wxString::FromUTF8(mods);
+	path.Replace("/", "\\");
+	// Written by Qt, a backslash may be doubled
+	path.Replace("\\\\", "\\");
+	return path;
 }
 
 wxString BodyPhysicsApp::FindMo2OverwriteFolder() const {
@@ -260,20 +341,35 @@ void BodyPhysicsApp::InitConfig() {
 
 	// The game data folder: BodyPhysics' own setting, BodySlide's, the Data folder that BodySlide's folder is in,
 	// and the registry last
-	std::string dataPath = BodyPhysicsConfig["GameDataPath"];
+	// A folder that isn't there doesn't count: a setting left from a game that was moved would win over the right one
+	auto existing = [](const std::string& path) { return !path.empty() && wxDirExists(wxString::FromUTF8(path)) ? path : std::string(); };
+
+	std::string dataPath = existing(BodyPhysicsConfig["GameDataPath"]);
 	if (dataPath.empty())
-		dataPath = Config["GameDataPaths/SkyrimSpecialEdition"];
+		dataPath = existing(Config["GameDataPaths/SkyrimSpecialEdition"]);
 	if (dataPath.empty())
-		dataPath = Config["GameDataPath"];
+		dataPath = existing(Config["GameDataPath"]);
 	if (dataPath.empty()) {
 		wxFileName data = wxFileName::DirName(wxString::FromUTF8(bodySlidePath));
 		data.RemoveLastDir();
 		data.RemoveLastDir();
 		if (data.GetDirCount() > 0 && data.GetDirs().Last().IsSameAs("Data", false))
-			dataPath = data.GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR).ToUTF8().data();
+			dataPath = existing(data.GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR).ToUTF8().data());
 	}
 	if (dataPath.empty())
-		dataPath = GameUtil::GetRegistryDataPath(SKYRIMSE).ToUTF8().data();
+		dataPath = existing(GameUtil::GetRegistryDataPath(SKYRIMSE).ToUTF8().data());
+
+	// Without it nothing loads and a save would have nowhere to go, so it's asked for and kept
+	if (dataPath.empty()) {
+		wxDirDialog dlg(nullptr,
+						_("BodyPhysics couldn't find the game's Data folder. Choose it (the folder with Skyrim.esm):"),
+						wxEmptyString,
+						wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+		if (dlg.ShowModal() == wxID_OK) {
+			dataPath = dlg.GetPath().ToUTF8().data();
+			BodyPhysicsConfig.SetValue("GameDataPath", dataPath);
+		}
+	}
 
 	if (!dataPath.empty() && dataPath.back() != '\\' && dataPath.back() != '/')
 		dataPath += "\\";

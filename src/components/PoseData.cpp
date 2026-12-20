@@ -18,12 +18,21 @@ bool PoseData::LoadElement(XMLElement* srcElement) {
 	if (srcElement == nullptr)
 		return false;
 
-	name = srcElement->Attribute("name");
+	// A pose or bone without a name isn't one: a null here would end the program
+	const char* poseName = srcElement->Attribute("name");
+	if (!poseName)
+		return false;
+	name = poseName;
 
 	XMLElement* boneElement = srcElement->FirstChildElement("Bone");
 	while (boneElement) {
 		PoseBoneData poseBoneData{};
-		poseBoneData.name = boneElement->Attribute("name");
+		const char* boneName = boneElement->Attribute("name");
+		if (!boneName) {
+			boneElement = boneElement->NextSiblingElement("Bone");
+			continue;
+		}
+		poseBoneData.name = boneName;
 		poseBoneData.rotation.x = boneElement->FloatAttribute("rotX");
 		poseBoneData.rotation.y = boneElement->FloatAttribute("rotY");
 		poseBoneData.rotation.z = boneElement->FloatAttribute("rotZ");
@@ -395,6 +404,10 @@ bool PoseDataFile::Save() {
 }
 
 int PoseDataFile::GetData(std::vector<PoseData>& outData) {
+	// A file that didn't parse, or isn't pose data, has no root
+	if (!root)
+		return 1;
+
 	XMLElement* poseElement = root->FirstChildElement("Pose");
 	while (poseElement) {
 		PoseData poseData{};

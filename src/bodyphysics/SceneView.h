@@ -83,7 +83,10 @@ public:
 	void UpdateMesh(const std::string& shapeName, std::vector<nifly::Vector3>& verts, const std::vector<nifly::Matrix3>* poseRotations);
 	// Whether the shape's mesh has model space normals, the only ones that need pose rotations
 	bool WantsPoseRotations(const std::string& shapeName);
-	void SetShapeVisible(const std::string& shapeName, bool visible);
+	// Helper shapes (hidden in the game) stay hidden unless asked for
+	void SetShapeVisible(const std::string& shapeName, bool visible, bool evenHelper = false);
+	// Draws a shape as a tinted see-through solid, like a collision shape, or as it was
+	void SetShapeHighlight(const std::string& shapeName, bool highlight);
 	bool HasShape(const std::string& shapeName);
 
 	/* Collision shapes */
@@ -203,6 +206,11 @@ private:
 	wxToggleButton* cbpcToggle = nullptr;
 	wxCheckBox* collisionsCheck = nullptr;
 	wxToggleButton* smpToggle = nullptr;
+	// SMP's wind: how strong, and where it blows to
+	wxSlider* windSlider = nullptr;
+	wxStaticText* windText = nullptr;
+	wxChoice* windDirection = nullptr;
+	void ApplyWind();
 	wxSpinCtrl* gameFpsSpin = nullptr;
 
 	wxSlider* weightSlider = nullptr;
@@ -225,6 +233,30 @@ private:
 	int weight = 100;
 	// The mouse turns and moves the body instead of the camera
 	bool moveBody = false;
+
+	// The view locked to an area of the body: the camera follows the bone there as the body moves, turns and is animated, and
+	// keeps looking at it from the same side. The horizon stays level.
+	// What the highlighted shapes looked like before
+	struct ShapeLook {
+		Mesh::RenderMode mode;
+		nifly::Vector3 color;
+		float alpha;
+	};
+	std::unordered_map<std::string, ShapeLook> highlightedShapes;
+
+	wxToggleButton* lockViewToggle = nullptr;
+	// The locked camera also turns with the area, to keep looking at it from the same side. Off, it only follows where it goes.
+	wxCheckBox* lockTurnCheck = nullptr;
+	std::string lockBone;
+	// Where the bone sits in front of the camera, and the direction the camera looks in as the bone has it
+	nifly::Vector3 lockViewPos;
+	nifly::Vector3 lockLocalDir;
+	void SetCameraLock(bool on);
+	// Takes the camera as it is now as what the lock keeps
+	void CaptureCameraLock();
+	// Moves the camera to where the lock has it, before a frame is drawn
+	void ApplyCameraLock();
+	void DrawFrame();
 
 	// The screen's right and up in NIF coordinates, as the camera looks now
 	void GetScreenAxes(nifly::Vector3& right, nifly::Vector3& up);
@@ -260,6 +292,9 @@ private:
 	// Where the left button went down, and whether the mouse moved far enough since to be a drag rather than a click
 	wxPoint leftDownPosition;
 	bool leftDragged = false;
+	// The button went down on the canvas: a release alone, like a dialog's double click leaves, isn't a click
+	bool leftPressed = false;
+	bool rightPressed = false;
 	wxPoint rightDownPosition;
 	bool rightDragged = false;
 

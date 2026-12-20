@@ -142,9 +142,11 @@ PhysicsSourceDialog::PhysicsSourceDialog(wxWindow* parent, const std::string& da
 		presetRadio->SetValue(true);
 		DescribePath();
 	});
+	// Describing a folder looks through it, so not on every key: once the typing has paused
+	describeTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { DescribePath(); });
 	pathText->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
 		presetRadio->SetValue(true);
-		DescribePath();
+		describeTimer.StartOnce(600);
 	});
 	Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) {
 		// A preset that has nothing to load isn't taken
@@ -191,6 +193,8 @@ void PhysicsSourceDialog::Browse(bool folder) {
 }
 
 void PhysicsSourceDialog::DescribePath() {
+	describeTimer.Stop();
+	wxBusyCursor busy;
 	const std::string path = pathText->GetValue().ToUTF8().data();
 	wxString text;
 	if (path.empty()) {

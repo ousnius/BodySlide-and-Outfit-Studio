@@ -282,7 +282,10 @@ std::string FormatNumber(double value, bool integer) {
 bool FsmpJson::Parse(const std::string& text, FsmpJson& out, std::string* errorOut) {
 	out = FsmpJson();
 	std::string error;
-	JsonReader reader(text);
+	// Editors on Windows put a byte order mark in front, which isn't JSON
+	const bool bom = text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF && static_cast<unsigned char>(text[1]) == 0xBB && static_cast<unsigned char>(text[2]) == 0xBF;
+	const std::string body = bom ? text.substr(3) : std::string();
+	JsonReader reader(bom ? body : text);
 	if (!reader.Read(out, error)) {
 		if (errorOut)
 			*errorOut = error;

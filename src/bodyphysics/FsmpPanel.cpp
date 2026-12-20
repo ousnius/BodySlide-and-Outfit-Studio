@@ -153,8 +153,15 @@ void FsmpPanel::Sync() {
 	FillPresets();
 
 	const std::string source = scene->GetFsmpSourceFile();
-	sourceLabel->SetLabel((scene->IsFsmpModified() ? "* " : "") + (source.empty() ? _("FSMP's configs.json wasn't found; FSMP's defaults") : wxString::FromUTF8(source)));
-	sourceLabel->SetToolTip(source.empty() ? _("Save writes a new configs.json.") : wxString::FromUTF8(source));
+	const std::string unread = scene->GetFsmpUnreadFile();
+	if (!unread.empty()) {
+		sourceLabel->SetLabel(wxString::Format(_("Couldn't be read (not valid JSON): %s"), wxString::FromUTF8(unread)));
+		sourceLabel->SetToolTip(_("The log says where the file goes wrong. Nothing is saved over it."));
+	}
+	else {
+		sourceLabel->SetLabel((scene->IsFsmpModified() ? "* " : "") + (source.empty() ? _("FSMP's configs.json wasn't found; FSMP's defaults") : wxString::FromUTF8(source)));
+		sourceLabel->SetToolTip(source.empty() ? _("Save writes a new configs.json.") : wxString::FromUTF8(source));
+	}
 
 	syncing = true;
 	for (auto& row : rows) {

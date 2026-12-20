@@ -21,6 +21,7 @@ See the included LICENSE file
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <regex>
 #include <sstream>
 
 #include <wx/dir.h>
@@ -345,6 +346,7 @@ bool ActorScene::SetSex(Sex newSex) {
 	cbpcConfigLoaded = false;
 	cbpcPhysicsModified = false;
 	cbpcEditedSettings.clear();
+	DropMixSources(false, true);
 	selectedBone.clear();
 	moreBones.clear();
 	selectedSmpXml.clear();
@@ -463,9 +465,8 @@ bool ActorScene::LoadProjectPart(PartKind kind, const std::string& setName) {
 }
 
 bool ActorScene::LoadNifPart(PartKind kind, const std::string& filePath) {
-	ClearPart(kind);
-
 	if (filePath.empty()) {
+		ClearPart(kind);
 		Refresh();
 		return true;
 	}
@@ -481,6 +482,9 @@ bool ActorScene::LoadNifPart(PartKind kind, const std::string& filePath) {
 		wxLogWarning("%s: the mesh couldn't be loaded: %s", PartName(kind), wxString::FromUTF8(filePath));
 		return false;
 	}
+
+	// The part worn stays when the file doesn't load
+	ClearPart(kind);
 
 	wxLogMessage("%s: %s", PartName(kind), wxString::FromUTF8(filePath));
 	parts[static_cast<size_t>(kind)] = std::move(part);
@@ -709,6 +713,13 @@ void ActorScene::SkinPart(Part& part) {
 	if (!part.anim || !part.modNif)
 		return;
 
+	// A mesh that isn't drawn isn't skinned: a body below an outfit, a group switched off
+	if (view && !(part.visible && !part.covered && IsPartShown(part))) {
+		part.skinStale = true;
+		return;
+	}
+	part.skinStale = false;
+
 	// CBPC moves the bones of the body, HDT-SMP the bones of the meshes in its world
 	const AnimPoseOverrideMap* overrides = nullptr;
 	if (cbpcRunning && cbpc && part.cbpcEnabled && !cbpc->GetOverrides().empty())
@@ -719,9 +730,12 @@ void ActorScene::SkinPart(Part& part) {
 			overrides = &smp->PoseOverrides();
 		}
 		else {
-			mergedOverrides = *overrides;
-			for (auto& [bone, xform] : smp->PoseOverrides())
-				mergedOverrides[bone] = xform;
+			if (!mergedReady) {
+				mergedOverrides = *overrides;
+				for (auto& [bone, xform] : smp->PoseOverrides())
+					mergedOverrides[bone] = xform;
+				mergedReady = skinningAll;
+			}
 			overrides = &mergedOverrides;
 		}
 	}
@@ -752,16 +766,24 @@ void ActorScene::SkinPart(Part& part) {
 }
 
 void ActorScene::SkinAll() {
+	skinningAll = true;
+	mergedReady = false;
 	for (Part* part : AllParts())
 		SkinPart(*part);
+	skinningAll = false;
+	mergedReady = false;
 }
 
 void ActorScene::ApplyPartVisibility(Part& part) {
 	if (!view)
 		return;
 
+	const bool shown = part.visible && !part.covered && IsPartShown(part);
+	if (shown && part.skinStale)
+		SkinPart(part);
+
 	for (auto& name : part.shapeNames)
-		view->SetShapeVisible(MeshName(part, name), part.visible && !part.covered && IsPartShown(part));
+		view->SetShapeVisible(MeshName(part, name), shown);
 }
 
 void ActorScene::UpdateCoverage() {
@@ -1237,8 +1259,14 @@ void ActorScene::RebuildSmp() {
 	smpInfos.clear();
 	smpBones.clear();
 	smpJoints.clear();
+	softbodyXmls.clear();
+	for (Part* part : AllParts()) {
+		part->colliderShapes.clear();
+		part->softbody = false;
+	}
 
 	if (!smpEnabled || !skeletonLoaded || physicsHeld) {
+		UpdateSmpCollisionView();
 		UpdatePump();
 		return;
 	}
@@ -1265,6 +1293,7 @@ void ActorScene::RebuildSmp() {
 		std::vector<std::string> warnings;
 		const std::string nifPath = part->nifPath;
 		const bool bodyLink = part == presetBody;
+		part->softbody = (part->kind == PartKind::Body && IsSoftbodyBody(bodySet)) || (part->kind == PartKind::SmpObject && IsSoftbodyCollisionObject(smpObjectName));
 
 		// The preset XML on a body without a link of its own: linked from its biggest shape, as defaultBBPs.xml would
 		Physics::ShapePhysicsFileMap bbpFiles = part->bbpFiles;
@@ -1283,10 +1312,16 @@ void ActorScene::RebuildSmp() {
 		const size_t systems = controller->AddFromNif(
 			part->modNif.get(),
 			part->anim.get(),
-			[this, nifPath, bodyLink](const std::string& xmlPath) -> std::unique_ptr<std::istream> {
+			[this, part, nifPath, bodyLink](const std::string& xmlPath) -> std::unique_ptr<std::istream> {
 				SmpXmlDoc* doc = LoadSmpXml(xmlPath, nifPath, bodyLink);
 				if (!doc)
 					return nullptr;
+				if (part->softbody)
+					softbodyXmls.insert(SceneFiles::Lower(xmlPath));
+				// The shapes the XML collides with, for the Collisions overlay
+				static const std::regex colliderTag("<per-(?:vertex|triangle)-shape\\s+name\\s*=\\s*\"([^\"]*)\"");
+				for (std::sregex_iterator it(doc->text.begin(), doc->text.end(), colliderTag), end; it != end; ++it)
+					part->colliderShapes.insert((*it)[1].str());
 				return std::make_unique<std::istringstream>(doc->text);
 			},
 			bbpFiles,
@@ -1319,6 +1354,7 @@ void ActorScene::RebuildSmp() {
 		selectedSmpBone.clear();
 		moreSmpBones.clear();
 		UpdatePump();
+		UpdateSmpCollisionView();
 		return;
 	}
 
@@ -1344,6 +1380,7 @@ void ActorScene::RebuildSmp() {
 	controller->SetWindStrength(windStrength / 100.0f);
 	controller->ResetDynamics();
 	smp = std::move(controller);
+	UpdateSmpCollisionView();
 
 	clock.Reset();
 	UpdatePump();
@@ -1479,7 +1516,7 @@ bool ActorScene::SetSmpObject(const std::string& setName) {
 	if (!setName.empty() && skeletonLoaded) {
 		auto part = ReadProject(PartKind::SmpObject, setName);
 		if (part) {
-			part->visible = smpObjectVisible;
+			part->visible = IsSmpObjectShown();
 			ApplyPresetToPart(*part);
 			smpObject = std::move(part);
 			smpObjectName = setName;
@@ -1499,9 +1536,10 @@ bool ActorScene::SetSmpObject(const std::string& setName) {
 void ActorScene::SetSmpObjectVisible(bool visible) {
 	smpObjectVisible = visible;
 	if (smpObject) {
-		smpObject->visible = visible;
+		smpObject->visible = IsSmpObjectShown();
 		ApplyPartVisibility(*smpObject);
 	}
+	UpdateSmpCollisionView();
 
 	if (view)
 		view->Render();
@@ -2075,6 +2113,7 @@ bool ActorScene::ReloadCbpc(std::string* errorOut) {
 	cbpcConfigLoaded = false;
 	cbpcPhysicsModified = false;
 	cbpcEditedSettings.clear();
+	DropMixSources(false, true);
 	ClearUndo();
 
 	bool ok = true;
@@ -2368,12 +2407,15 @@ void ActorScene::UpdateBoneMarkers() {
 
 	if (showSmpBones && smp) {
 		// The bones the simulation moves, which can be picked to edit their values; on the Softbody page, GT Softbody's
-		const bool softbodyOnly = physicsFocus == PhysicsFocus::Softbody && overlayMode == OverlayMode::Physics;
+		// Each page has its own: GT Softbody's on the Softbody page, the others' on the SMP page
+		const bool softbodyOnly = physicsFocus == PhysicsFocus::Softbody;
+		const bool noSoftbody = physicsFocus == PhysicsFocus::Smp;
 		auto& overrides = smp->PoseOverrides();
 		for (auto& info : smpBones) {
 			if (!info.dynamic)
 				continue;
-			if (softbodyOnly && SceneFiles::Lower(info.xml).find("softbody") == std::string::npos)
+			const bool softbodyXml = IsSoftbodyXml(info.xml);
+			if ((softbodyOnly && !softbodyXml) || (noSoftbody && softbodyXml))
 				continue;
 
 			auto xform = overrides.find(info.name);
@@ -2490,6 +2532,7 @@ bool ActorScene::LoadCollisionFile(const std::string& fileName, std::string& err
 	selShape = -1;
 	collisionSets.clear();
 	mixOrigins.clear();
+	DropMixSources(true, false);
 	hiddenShapes.clear();
 	multiSelection.clear();
 
@@ -2740,7 +2783,7 @@ Matrix3 ActorScene::GetCollisionMirrorTransform(int fromNode, int toNode) {
 	return to->xformToGlobal.rotation.Transpose() * mirrorX * from->xformToGlobal.rotation;
 }
 
-void ActorScene::EditCollisionShape(int nodeIndex, int shapeIndex, int ends, int weights, const Vector3& offsetChange, float radiusChange, bool mirror) {
+void ActorScene::EditCollisionShape(int nodeIndex, int shapeIndex, int ends, int weights, const Vector3& offsetChange, float radiusChange, bool mirror, bool typed) {
 	if (!collision)
 		return;
 
@@ -2759,8 +2802,10 @@ void ActorScene::EditCollisionShape(int nodeIndex, int shapeIndex, int ends, int
 				if (!(weights & (1 << w)))
 					continue;
 
-				// The values that change land on hundredths, which keeps them round
-				auto round = [](float value) { return std::round(value * 100.0f) / 100.0f; };
+				// The values that change land on hundredths, which keeps them round. A value that was typed is kept to
+				// the thousandths the file is written with.
+				const float steps = typed ? 1000.0f : 100.0f;
+				auto round = [steps](float value) { return std::round(value * steps) / steps; };
 				Vector3& offset = shape.points[e].offset[w];
 				if (change.x != 0.0f)
 					offset.x = round(offset.x + change.x);
@@ -2814,7 +2859,8 @@ void ActorScene::RevertCollisionShape(int nodeIndex, int shapeIndex, bool mirror
 		const size_t line = nodes[n].shapes[s].line;
 		nodes[n].shapes[s] = original;
 		nodes[n].shapes[s].line = line;
-		if (!collisionSets.empty())
+		// Its line may hold the changed values, written there when a shape was added or deleted
+		if (!collisionSets.empty() || collision->IsStructureChanged())
 			nodes[n].shapes[s].edited = true;
 	};
 
@@ -2848,6 +2894,8 @@ bool ActorScene::SaveCollisionFile(const std::string& fileName, std::string& err
 
 	wxLogMessage("Saved CBPC collision file '%s'.", wxString::FromUTF8(fileName));
 	collisionSaved = std::make_unique<CBPC::CollisionFile>(*collision);
+	FoldCollisionMix();
+	ClearUndo(EditCollision);
 	NotifyCollisionChanged();
 	return true;
 }

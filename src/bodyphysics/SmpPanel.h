@@ -9,6 +9,7 @@ See the included LICENSE file
 #include "GenitalPanel.h"
 #include "RangeSliders.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -22,7 +23,9 @@ See the included LICENSE file
 // physics XMLs give the bones and their joints
 class SmpPanel : public wxScrolledWindow {
 public:
-	SmpPanel(wxWindow* parent, BodyPhysics::ActorScene* scene);
+	// Body: the SMP page, with the SMP object and every physics XML. Softbody: the Softbody page's, GT Softbody's XMLs only.
+	enum class Kind { Body, Softbody };
+	SmpPanel(wxWindow* parent, BodyPhysics::ActorScene* scene, Kind kind = Kind::Body);
 	~SmpPanel() override;
 
 	// Sets the body physics and the SMP object up as they were last time for the sex
@@ -33,6 +36,12 @@ public:
 	void TogglePause();
 	// Simulates the SMP XMLs or stops, which the view's Physics row switches
 	void SetSimulate(bool on);
+	// The body's physics: SMP, or CBPC. The page shown on the Physics tab picks it.
+	void SetBodyMode(bool smpBody);
+	// The body's physics the page shown asks for: 1 SMP, 0 CBPC, -1 none (the saved one stays)
+	std::function<int()> pageMode;
+	// Puts a window of the page's own above the SMP controls
+	void SetHeader(wxWindow* header);
 	// Asks whether to save the changed XMLs. False if the user cancelled.
 	bool SaveOrDiscard();
 
@@ -53,14 +62,14 @@ private:
 	};
 
 	BodyPhysics::ActorScene* scene = nullptr;
+	Kind kind = Kind::Body;
+	// Whether the page lists the bones of an XML
+	bool ListsXml(const std::string& xml) const;
 
-	wxRadioBox* modeRadio = nullptr;
 	wxStaticText* objectLabel = nullptr;
 	wxChoice* objectChoice = nullptr;
 	wxCheckBox* showObjectCheck = nullptr;
 	wxButton* pauseButton = nullptr;
-	wxSlider* windSlider = nullptr;
-	wxChoice* windDirection = nullptr;
 	wxStaticText* infoText = nullptr;
 	wxCheckBox* showNotesCheck = nullptr;
 	wxListBox* warningList = nullptr;
@@ -92,7 +101,6 @@ private:
 
 	std::string SexKey() const;
 	void FillObjects(const std::string& select);
-	void ApplyWind();
 	void FillBoneList();
 	// The joints of the bones picked in the list, all of them picked when the bones change
 	void FillJointList();
@@ -105,7 +113,6 @@ private:
 	// The XMLs of the bones picked, for the step that undoes
 	std::vector<std::string> PickedXmls() const;
 
-	void OnMode(wxCommandEvent& event);
 	void OnObject(wxCommandEvent& event);
 	void OnBoneList(wxCommandEvent& event);
 };

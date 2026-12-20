@@ -43,6 +43,8 @@ public:
 	bool ConfirmDiscard();
 	// Asks whether to save unsaved changes. False if the user cancelled.
 	bool SaveOrDiscard();
+	// Set once the user was asked about the unsaved changes, so loading the actor's file doesn't ask again
+	bool changesHandled = false;
 
 	// Starts or stops CBPC's simulation, which the view's Physics row and Ctrl+P switch
 	void SetPhysics(bool on);

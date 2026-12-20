@@ -42,7 +42,10 @@ def main():
         raise SystemExit(f"{args.out} exists already")
 
     files = [(exe, BASE + "BodyPhysics.exe")]
-    for root, _dirs, names in os.walk(res):
+    for root, dirs, names in os.walk(res):
+        # Outfit Studio's MCP guides, which BodyPhysics doesn't read
+        if os.path.normpath(root) == os.path.normpath(res) and "mcp" in dirs:
+            dirs.remove("mcp")
         for name in sorted(names):
             full = os.path.join(root, name)
             files.append((full, BASE + "res/" + os.path.relpath(full, res).replace(os.sep, "/")))

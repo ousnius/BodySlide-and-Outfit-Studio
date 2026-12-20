@@ -21,7 +21,7 @@ See the included LICENSE file
 namespace {
 const char* const cacheName = "BodyPhysicsLibrary.txt";
 // Changed when what a scan finds changes, so an older cache is scanned again
-const char* const cacheVersion = "BodyPhysicsLibrary 1";
+const char* const cacheVersion = "BodyPhysicsLibrary 2";
 
 std::vector<LibraryEntry> cached;
 bool cacheRead = false;
@@ -44,6 +44,7 @@ std::map<std::string, int> ReadModList() {
 
 	std::string profile;
 	std::string profilesDir;
+	std::string baseDir;
 	std::ifstream ini(wxFileName(instance, "ModOrganizer.ini").GetFullPath().fn_str());
 	std::string line;
 	while (std::getline(ini, line)) {
@@ -60,11 +61,17 @@ std::map<std::string, int> ReadModList() {
 			profile = value("selected_profile=");
 		else if (line.rfind("profiles_directory=", 0) == 0)
 			profilesDir = value("profiles_directory=");
+		else if (line.rfind("base_directory=", 0) == 0)
+			baseDir = value("base_directory=");
 	}
 	if (profile.empty())
 		return mods;
 
-	wxString folder = profilesDir.empty() || profilesDir.find("%BASE_DIR%") != std::string::npos ? instance + "\\profiles" : wxString::FromUTF8(profilesDir);
+	// base_directory= moves the instance's folders, and %BASE_DIR% stands for it
+	const wxString base = baseDir.empty() ? instance : wxString::FromUTF8(baseDir);
+	wxString folder = profilesDir.empty() ? base + "\\profiles" : wxString::FromUTF8(profilesDir);
+	folder.Replace("%BASE_DIR%", base);
+	folder.Replace("/", "\\");
 	std::ifstream list(wxFileName(folder + "\\" + wxString::FromUTF8(profile), "modlist.txt").GetFullPath().fn_str());
 	while (std::getline(list, line)) {
 		if (!line.empty() && line.back() == '\r')
@@ -109,7 +116,8 @@ void ScanXmls(const wxString& folder, const wxString& modFolder, LibraryEntry& e
 		if (!IsBodyXml(path))
 			continue;
 		entry.smpXmls++;
-		std::string below = path.substr(std::min(path.size(), static_cast<size_t>(modFolder.length()) + 1));
+		// Cut as wide text: a folder's name has more bytes than letters when it isn't plain ASCII
+		const std::string below = file.Mid(modFolder.length() + 1).ToUTF8().data();
 		entry.xmls.push_back(below);
 		if (Lower(below).find("softbody") != std::string::npos)
 			entry.softbody = true;
@@ -127,13 +135,22 @@ const std::vector<LibraryEntry>& PresetLibrary::Get(wxWindow* parent, bool resca
 		rescan = true;
 	}
 	if (rescan) {
-		cached = Scan(parent);
+		bool aborted = false;
+		std::vector<LibraryEntry> found = Scan(parent, &aborted);
+		if (aborted) {
+			// A scan cut short isn't the library: what was known stays, and the next time scans again
+			cacheRead = false;
+			if (cached.empty())
+				cached = std::move(found);
+			return cached;
+		}
+		cached = std::move(found);
 		WriteCache(cached);
 	}
 	return cached;
 }
 
-std::vector<LibraryEntry> PresetLibrary::Scan(wxWindow* parent) {
+std::vector<LibraryEntry> PresetLibrary::Scan(wxWindow* parent, bool* aborted) {
 	std::vector<LibraryEntry> entries;
 	const wxString modsFolder = wxGetApp().FindMo2ModsFolder();
 	if (modsFolder.empty() || !wxDirExists(modsFolder))
@@ -150,8 +167,11 @@ std::vector<LibraryEntry> PresetLibrary::Scan(wxWindow* parent) {
 
 	wxProgressDialog progress(_("Preset Library"), _("Looking through the installed mods for body physics..."), static_cast<int>(mods.size()), parent, wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_CAN_ABORT | wxPD_ELAPSED_TIME);
 	for (size_t i = 0; i < mods.size(); i++) {
-		if (!progress.Update(static_cast<int>(i), mods[i]))
+		if (!progress.Update(static_cast<int>(i), mods[i])) {
+			if (aborted)
+				*aborted = true;
 			break;
+		}
 
 		const wxString folder = modsFolder + "\\" + mods[i];
 		LibraryEntry entry;

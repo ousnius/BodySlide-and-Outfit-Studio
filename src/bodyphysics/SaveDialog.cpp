@@ -21,7 +21,9 @@ bool AskSaveTarget(wxWindow* parent, const wxString& title, const std::vector<Sa
 	wxArrayString items;
 	for (auto& file : files) {
 		wxString item = wxString::FromUTF8(file.relPath);
-		if (file.originalPath.empty())
+		if (file.inPreset)
+			item += "   " + wxString::Format(_("(the preset's file, saved where it is: %s)"), wxString::FromUTF8(file.originalPath));
+		else if (file.originalPath.empty())
 			item += "   " + _("(new)");
 		else
 			item += "   " + wxString::Format(_("(read from %s)"), wxString::FromUTF8(file.originalPath));

@@ -22,9 +22,8 @@ wxString FileLabel(const std::string& path) {
 }
 
 SoftbodyPanel::SoftbodyPanel(wxWindow* parent, ActorScene* inScene)
-	: wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL)
+	: wxPanel(parent)
 	, scene(inScene) {
-	SetScrollRate(0, FromDIP(10));
 	wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
 
 	wxStaticText* help = new wxStaticText(this,
@@ -55,21 +54,13 @@ SoftbodyPanel::SoftbodyPanel(wxWindow* parent, ActorScene* inScene)
 	grid->Add(new wxStaticText(box, wxID_ANY, _("Collision object")), 0, wxALIGN_CENTER_VERTICAL);
 	objectChoice = new wxChoice(box, wxID_ANY);
 	objectChoice->SetToolTip(_("GT Softbody's SMP collision objects, worn in slot 60 in the game (V, A, HV, HA, VA, HVA): extra collision meshes, which "
-							   "take part while the body bounces with SMP (SMP page)."));
+							   "take part while the body bounces with SMP, as it does on this page."));
 	grid->Add(objectChoice, 1, wxEXPAND);
 	bodyBox->Add(grid, 0, wxEXPAND | wxALL, 4);
 
 	noBodyText = new wxStaticText(box, wxID_ANY, _("No GT Softbody project was found in BodySlide's projects."));
 	noBodyText->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
 	bodyBox->Add(noBodyText, 0, wxALL, 4);
-
-	// SMP's simulation is switched and reset above the view
-	wxButton* bonesButton = new wxButton(box, wxID_ANY, _("Edit Bone Values..."), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-	bonesButton->SetToolTip(_("The SMP page on the Softbody XML: the mass, damping, inertia and the joints' limits and springs of its bones."));
-	wxBoxSizer* row = new wxBoxSizer(wxHORIZONTAL);
-	row->AddStretchSpacer();
-	row->Add(bonesButton, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 4);
-	bodyBox->Add(row, 0, wxEXPAND | wxALL, 4);
 
 	statusText = new wxStaticText(box, wxID_ANY, wxEmptyString);
 	statusText->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
@@ -85,16 +76,10 @@ SoftbodyPanel::SoftbodyPanel(wxWindow* parent, ActorScene* inScene)
 	sizer->Add(breastNote, 0, wxALL, 8);
 
 	SetSizer(sizer);
-	FitInside();
 
 	bodyChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { OnBody(); });
 	presetChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { OnPreset(); });
 	objectChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { OnObject(); });
-	bonesButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-		scene->SelectSoftbodyXml();
-		if (onEditBones)
-			onEditBones();
-	});
 }
 
 void SoftbodyPanel::Sync() {
@@ -170,7 +155,11 @@ void SoftbodyPanel::Sync() {
 
 	syncing = false;
 	Layout();
-	FitInside();
+	// The page it sits on, which scrolls
+	if (wxWindow* page = GetParent()) {
+		page->Layout();
+		page->FitInside();
+	}
 }
 
 void SoftbodyPanel::OnBody() {

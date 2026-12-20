@@ -65,6 +65,8 @@ enum class SaveTarget { Original, Overwrite };
 struct SaveFile {
 	std::string relPath;
 	std::string originalPath;
+	// A file of the preset loaded, which is saved where it is whatever the target
+	bool inPreset = false;
 };
 
 // The Conditions and Priority of the [Options] of a CBPC collision config file
@@ -98,10 +100,16 @@ struct Part {
 	bool visible = true;
 	// An outfit worn over it has its slot, so the game wouldn't show it
 	bool covered = false;
+	// Its meshes weren't skinned while it was hidden, and are when it's shown again
+	bool skinStale = false;
 
 	// The skinning, which the HDT-SMP simulation holds pointers into
 	std::unique_ptr<AnimInfo> anim;
 	bool hasSmpLinks = false;
+	// The shapes its physics XMLs collide with (per-vertex-shape, per-triangle-shape), while SMP runs
+	std::set<std::string> colliderShapes;
+	// GT Softbody's: one of its bodies or its collision objects
+	bool softbody = false;
 	// Physics XMLs of shapes by their names, from the game's defaultBBPs.xml
 	Physics::ShapePhysicsFileMap bbpFiles;
 	// Whether the part takes part in the HDT-SMP and the CBPC simulation, while those run
@@ -144,6 +152,9 @@ public:
 	// Where a file of the data folder, like "SKSE\Plugins\X.txt", is written to by a save for the target. original is
 	// the file it was read from, if any.
 	std::string GetTargetPath(const std::string& relPath, const std::string& original, SaveTarget target) const;
+	// Whether the file belongs to the CBPC or SMP preset loaded. The preset is read over the load order and the overwrite
+	// folder, so a copy of its file saved there would never be read back: its files are saved in place.
+	bool IsPresetSourceFile(const std::string& fileName) const;
 	// Where files a save makes go, like the tuning mode's: the overwrite folder, or the data folder without Mod Organizer
 	std::string GetNewFilePath(const std::string& relPath) const;
 	// What each save would write, for the save prompt
@@ -168,6 +179,8 @@ public:
 
 	/* View */
 	void SetOverlayMode(OverlayMode mode);
+	// On the SMP and Softbody pages the Collisions overlay shows the meshes SMP collides with, tinted
+	void UpdateSmpCollisionView();
 	OverlayMode GetOverlayMode() const { return overlayMode; }
 	void SetPhysicsFocus(PhysicsFocus focus);
 	PhysicsFocus GetPhysicsFocus() const { return physicsFocus; }
@@ -262,6 +275,8 @@ public:
 	bool IsFsmpModified() const { return fsmpModified; }
 	// The file Save writes the settings to, and where they were read from
 	std::string GetFsmpSourceFile() const { return fsmpSourcePath; }
+	// A settings file that's there but couldn't be read: it isn't written over
+	std::string GetFsmpUnreadFile() const { return fsmpUnreadPath; }
 	Physics::EngineStats GetSmpStats() const;
 	Physics::EngineSettings GetSmpEngineSettings() const { return fsmpEngine; }
 
@@ -434,6 +449,8 @@ public:
 	void SelectSoftbodyXml();
 	// GT Softbody's body projects (GT_Softbody, GT_SoftbodyUltra) and its collision objects (GT_Softbody_*Collision)
 	static bool IsSoftbodyBody(const std::string& setName);
+	// Whether an XML, or a note that names one, is GT Softbody's: its own XMLs and those its bodies and collision objects link
+	bool IsSoftbodyXml(const std::string& text) const;
 	static bool IsSoftbodyCollisionObject(const std::string& setName);
 	std::vector<std::string> GetSoftbodyBodies() const;
 	std::vector<std::string> GetSoftbodyCollisionObjects() const;
@@ -545,7 +562,7 @@ public:
 	}
 	int GetCollisionMirrorNode(int nodeIndex) const;
 	// ends and weights are bit masks: 1 the first end or weight 0, 2 the second end or weight 100
-	void EditCollisionShape(int nodeIndex, int shapeIndex, int ends, int weights, const nifly::Vector3& offsetChange, float radiusChange, bool mirror);
+	void EditCollisionShape(int nodeIndex, int shapeIndex, int ends, int weights, const nifly::Vector3& offsetChange, float radiusChange, bool mirror, bool typed = false);
 	void RevertCollisionShape(int nodeIndex, int shapeIndex, bool mirror);
 	bool SaveCollisionFile(const std::string& fileName, std::string& errorOut);
 	// The text of the collision file as a file for the actor's sex: [Options] with its conditions and a priority
@@ -565,6 +582,10 @@ public:
 	bool Undo();
 	bool Redo();
 	void ClearUndo();
+	// Forgets what could be undone of the scopes saved; the changes of the others stay
+	void ClearUndo(int scope);
+	// After the collision file was saved: the mix becomes the project's file
+	void FoldCollisionMix();
 
 	/* Turning and moving the body, for the physics to react and to see it from below or lying down */
 	bool IsBodyMoved() const;
@@ -572,6 +593,10 @@ public:
 	void TurnBody(float yawDegrees, float pitchDegrees, const nifly::Vector3& pitchAxis);
 	void MoveBody(const nifly::Vector3& offset);
 	void ResetBodyTransform();
+	// A bone as the pose, the animation and the turned body leave it, without what the physics adds. False if there's none.
+	bool GetPoseBone(const std::string& name, nifly::MatTransform& out);
+	// The body's bone the ray passes closest to (NIF coordinates), or nothing
+	std::string FindPoseBoneNearRay(const nifly::Vector3& origin, const nifly::Vector3& dir);
 
 	/* SMP bones: the values the physics XMLs give the bones and the joints, changed while it runs */
 	const std::vector<Physics::SmpBoneInfo>& GetSmpBones() const { return smpBones; }
@@ -646,6 +671,10 @@ private:
 	mutable std::vector<GenitalChoice> genitalNifs;
 	mutable bool genitalNifsFound = false;
 	bool smpObjectVisible = false;
+	// The Collisions overlay on the SMP and Softbody pages shows SMP's own collision meshes: the SMP object's or
+	// Softbody's collision object's
+	bool smpCollisionOverlay = false;
+	bool IsSmpObjectShown() const { return smpObjectVisible || smpCollisionOverlay; }
 	BodyMode bodyMode = BodyMode::Cbpc;
 	// For men, the body worn while the body mode is CBPC, put back when it is again
 	std::string cbpcBodySet;
@@ -772,6 +801,9 @@ private:
 	int cbpcGameFps = 0;
 	std::string cbpcStatus;
 	AnimPoseOverrideMap mergedOverrides;
+	// Within SkinAll the merged overrides are made once, not for each part
+	bool skinningAll = false;
+	bool mergedReady = false;
 
 	std::unique_ptr<CBPC::CollisionFile> collision;
 	std::unique_ptr<CBPC::CollisionFile> collisionSaved;
@@ -792,6 +824,8 @@ private:
 		bool cbpcModified = false;
 		// Which imported preset each section's values come from
 		std::map<std::string, int> sectionSources;
+		// The installed values of the sections a preset took, which go back with the sources
+		std::map<std::string, std::pair<CBPC::ConfigEntry, CBPC::ConfigEntry>> installedSections;
 		std::map<std::string, std::string> smpTexts;
 	};
 	struct EditEntry {
@@ -872,6 +906,8 @@ private:
 	/* View */
 	OverlayMode overlayMode = OverlayMode::Collisions;
 	PhysicsFocus physicsFocus = PhysicsFocus::All;
+	// The XMLs GT Softbody's parts link, in lower case
+	std::set<std::string> softbodyXmls;
 	bool meshGroupShown[MeshGroupCount] = {true, true, true, true};
 	bool showSkeleton = false;
 	// Whether a part's group is shown
@@ -930,6 +966,9 @@ private:
 		int physicsPreset = -1;
 	};
 	std::vector<MixSource> mixSources;
+	// Forgets the added presets' collisions (their sets were dropped) or physics (the configs are read again), and the
+	// sources left with neither
+	void DropMixSources(bool collisions, bool physics);
 	// Takes the node's shapes from the set only, and its section from the physics preset (-1 the installed values)
 	void ApplyNodeSource(const std::string& node, size_t source);
 	void ApplyPhysicsSectionSource(const std::string& section, int source);
@@ -949,6 +988,7 @@ private:
 	bool fsmpLoaded = false;
 	bool fsmpModified = false;
 	std::string fsmpSourcePath;
+	std::string fsmpUnreadPath;
 	std::string fsmpFileName;
 	Physics::EngineSettings fsmpEngine;
 	// The FSMP settings the simulation uses, from the JSON

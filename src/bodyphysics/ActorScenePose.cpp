@@ -7,6 +7,7 @@ See the included LICENSE file
 // set angles, and the genitals' erection and angle.
 
 #include "ActorScene.h"
+#include "SceneFiles.h"
 #include "SceneView.h"
 
 #include <algorithm>
@@ -92,18 +93,66 @@ void ActorScene::ApplyOverlayMode() {
 	const bool physics = overlayMode == OverlayMode::Physics || overlayMode == OverlayMode::All;
 	const bool collisions = overlayMode == OverlayMode::Collisions || overlayMode == OverlayMode::All;
 	showSkeleton = overlayMode == OverlayMode::Skeleton || overlayMode == OverlayMode::All;
-	// Physics shows the nodes of the page picked on the Physics tab; All shows every kind's
-	const bool every = overlayMode == OverlayMode::All || physicsFocus == PhysicsFocus::All;
-	showCbpcBones = physics && (every || physicsFocus == PhysicsFocus::Cbpc);
-	showSmpBones = physics && (every || physicsFocus == PhysicsFocus::Smp || physicsFocus == PhysicsFocus::Softbody);
-	collisionVisible = collisions;
+	// The page picked on the Physics tab is the physics that runs, and only its own is drawn: CBPC's bones and collision
+	// shapes on the CBPC page, SMP's bones on the SMP and Softbody pages. The other tabs show every kind's.
+	const bool cbpcSide = physicsFocus == PhysicsFocus::All || physicsFocus == PhysicsFocus::Cbpc;
+	const bool smpSide = physicsFocus != PhysicsFocus::Cbpc;
+	showCbpcBones = physics && cbpcSide;
+	showSmpBones = physics && smpSide;
+	collisionVisible = collisions && cbpcSide;
+	// SMP collides with meshes, not spheres: the ones of the object worn for it
+	smpCollisionOverlay = collisions && physicsFocus != PhysicsFocus::All && !cbpcSide;
+	if (smpObject && smpObject->visible != IsSmpObjectShown()) {
+		smpObject->visible = IsSmpObjectShown();
+		ApplyPartVisibility(*smpObject);
+	}
 	if (physics)
 		EnsureCbpcConfig();
 
 	UpdateCollisionShapes();
 	UpdateSkeletonOverlay();
+	UpdateSmpCollisionView();
 	if (view)
 		view->Render();
+}
+
+bool ActorScene::IsSoftbodyXml(const std::string& text) const {
+	const std::string lower = SceneFiles::Lower(text);
+	if (lower.find("softbody") != std::string::npos)
+		return true;
+	for (auto& xml : softbodyXmls)
+		if (lower.find(xml) != std::string::npos)
+			return true;
+	return false;
+}
+
+void ActorScene::UpdateSmpCollisionView() {
+	if (!view)
+		return;
+
+	// SMP collides mesh against mesh: the shapes its XMLs name. The page's own are tinted, and the SMP object's shown.
+	const bool collisions = overlayMode == OverlayMode::Collisions || overlayMode == OverlayMode::All;
+	const bool smpPage = physicsFocus == PhysicsFocus::Smp || physicsFocus == PhysicsFocus::Softbody;
+	const bool on = collisions && smpPage && smp;
+
+	for (Part* part : AllParts()) {
+		const bool ofPage = on && part->softbody == (physicsFocus == PhysicsFocus::Softbody);
+		bool any = false;
+		for (auto& name : part->shapeNames) {
+			const bool collider = ofPage && part->colliderShapes.count(name) > 0;
+			view->SetShapeHighlight(MeshName(*part, name), collider);
+			any = any || collider;
+		}
+
+		// The SMP object isn't shown otherwise
+		if (part->kind == PartKind::SmpObject) {
+			ApplyPartVisibility(*part);
+			if (any)
+				for (auto& name : part->shapeNames)
+					if (part->colliderShapes.count(name) > 0)
+						view->SetShapeVisible(MeshName(*part, name), true, true);
+		}
+	}
 }
 
 bool ActorScene::IsPartShown(const Part& part) const {
@@ -133,6 +182,52 @@ std::vector<std::string> ActorScene::GetSkeletonBoneNames() const {
 	if (skeletonLoaded)
 		const_cast<AnimSkeleton&>(skeleton).GetBoneNames(names);
 	return names;
+}
+
+bool ActorScene::GetPoseBone(const std::string& name, MatTransform& out) {
+	if (!skeletonLoaded)
+		return false;
+	AnimBone* bone = skeleton.GetBonePtr(name);
+	if (!bone)
+		return false;
+	out = bone->xformPoseToGlobal;
+	return true;
+}
+
+std::string ActorScene::FindPoseBoneNearRay(const Vector3& origin, const Vector3& dir) {
+	if (!skeletonLoaded)
+		return std::string();
+
+	Vector3 along = dir;
+	if (along.length() < 1e-6f)
+		return std::string();
+	along.Normalize();
+
+	std::vector<std::string> names;
+	skeleton.GetBoneNames(names);
+
+	std::string best;
+	float bestDistance = 0.0f;
+	for (auto& name : names) {
+		// The body's own bones: not the root, the nodes weapons and spell effects hang from, nor the helpers before a bone
+		if (name.rfind("NPC ", 0) != 0 || name.find("Root") != std::string::npos || name.find("MagicNode") != std::string::npos
+			|| name.find(" Pre") != std::string::npos)
+			continue;
+		AnimBone* bone = skeleton.GetBonePtr(name);
+		if (!bone)
+			continue;
+
+		const Vector3 to = bone->xformPoseToGlobal.translation - origin;
+		const float ahead = to.dot(along);
+		if (ahead <= 0.0f)
+			continue;
+		const float distance = (to - along * ahead).length();
+		if (best.empty() || distance < bestDistance) {
+			best = name;
+			bestDistance = distance;
+		}
+	}
+	return best;
 }
 
 void ActorScene::UpdateSkeletonOverlay() {

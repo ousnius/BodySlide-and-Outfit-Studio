@@ -54,6 +54,16 @@ private:
 	CbpcPanel* cbpcPanel = nullptr;
 	FsmpPanel* fsmpPanel = nullptr;
 	SoftbodyPanel* softbodyPanel = nullptr;
+	// The Softbody page: GT Softbody's choices above the SMP controls for its XML
+	SmpPanel* softbodyPage = nullptr;
+	// Shows the SMP and Softbody pages only while what they're for is installed
+	void UpdatePhysicsPages();
+	// The Softbody page wears a GT Softbody body and its collision object, the CBPC and SMP pages the body and SMP object
+	// worn before: one kind of body physics at a time
+	void ApplyPageBody();
+	std::string plainBody;
+	std::string plainObject;
+	bool objectSwapped = false;
 	std::unique_ptr<BodyPhysics::ActorScene> scene;
 	std::unique_ptr<BodyPhysicsMcp> mcp;
 	// Starts or stops the MCP server, and remembers it for the next start

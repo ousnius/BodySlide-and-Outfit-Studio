@@ -668,6 +668,10 @@ void Controller::ResetDynamics() {
 
 	impl->leftoverTime = 0.0f;
 	impl->accumulatedInterval = 0.0f;
+
+	// What the last step gave the bones is of the pose before: they're given again, now on the pose, which
+	// also holds while the simulation is paused. The bones stay listed, which is how the simulated ones are known.
+	impl->world.writeTransform();
 }
 
 void Controller::Step(float dtSeconds) {

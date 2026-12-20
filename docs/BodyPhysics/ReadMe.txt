@@ -42,10 +42,11 @@ Your files are safe
 - Nothing is written until you save. Every save asks where to: over the files the
   physics came from, or into Mod Organizer's overwrite folder.
 - BodySlide's own files (its Config.xml, presets, projects) are never changed.
-- BodyPhysics keeps its own settings in BodyPhysics.xml next to the exe. Under Mod
-  Organizer that new file, and the log, end up in the overwrite folder:
-      overwrite\CalienteTools\BodyPhysics\BodyPhysics.xml
-      overwrite\CalienteTools\BodyPhysics\Log_BP.txt
+- BodyPhysics keeps its own settings in BodyPhysics.xml next to the exe, and its log
+  in Log_BP.txt. Started as set up above, both are in the mod's own folder:
+      mods\BodyPhysics\CalienteTools\BodyPhysics\
+  Started from the game's Data folder instead, they end up in Mod Organizer's
+  overwrite folder, in overwrite\CalienteTools\BodyPhysics\.
   Delete BodyPhysics.xml to start fresh (the introduction then shows again).
 
 

@@ -92,7 +92,20 @@ std::string ActorScene::GetOverwriteFolder() const {
 	return folder.empty() ? std::string() : WithSeparator(folder.ToUTF8().data());
 }
 
+bool ActorScene::IsPresetSourceFile(const std::string& fileName) const {
+	if (fileName.empty())
+		return false;
+	if (IsSamePath(fileName, cbpcCollisionPreset) || (!cbpcPresetFolder.empty() && IsInCbpcPresetFolder(fileName)))
+		return true;
+	if (!smpPreset.empty() && (IsSamePath(fileName, smpPreset) || IsInFolder(fileName, smpPreset)))
+		return true;
+	return false;
+}
+
 std::string ActorScene::GetTargetPath(const std::string& relPath, const std::string& original, SaveTarget target) const {
+	if (FileExists(original) && IsPresetSourceFile(original))
+		return original;
+
 	if (target == SaveTarget::Overwrite) {
 		const std::string overwrite = GetOverwriteFolder();
 		if (!overwrite.empty())
@@ -158,24 +171,24 @@ std::vector<SaveFile> ActorScene::GetCbpcPhysicsSaveFiles() const {
 	CollectCbpcPhysicsWrites(byFile, rest);
 
 	for (auto& [path, values] : byFile)
-		files.push_back({PluginRelPath(path), path});
+		files.push_back({PluginRelPath(path), path, IsPresetSourceFile(path)});
 
 	if (!rest.empty())
-		files.push_back({GetCbpcOverrideFile(), CbpcRestFile()});
+		files.push_back({GetCbpcOverrideFile(), CbpcRestFile(), !cbpcPresetFolder.empty() && !IsCbpcPresetFile()});
 	return files;
 }
 
 std::vector<SaveFile> ActorScene::GetCollisionSaveFiles() const {
 	if (!collision)
 		return {};
-	return {{PluginRelPath(collision->GetFileName()), collision->GetFileName()}};
+	return {{PluginRelPath(collision->GetFileName()), collision->GetFileName(), IsPresetSourceFile(collision->GetFileName())}};
 }
 
 std::vector<SaveFile> ActorScene::GetSmpSaveFiles() const {
 	std::vector<SaveFile> files;
 	for (auto& [key, doc] : smpXmls)
 		if (doc.text != doc.original)
-			files.push_back({doc.path, FileExists(doc.sourceFile) ? doc.sourceFile : std::string()});
+			files.push_back({DataRelativePath(doc.path), FileExists(doc.sourceFile) ? doc.sourceFile : std::string(), IsPresetSourceFile(doc.sourceFile)});
 	return files;
 }
 
@@ -210,8 +223,9 @@ bool ActorScene::SaveCbpcPhysics(SaveTarget target, std::string& errorOut) {
 		std::string text;
 		if (existingPath.empty() || !ReadTextFile(existingPath, text))
 			text = "# CBPC body physics changed in BodyPhysics. CBPC reads this file after the others, so its values win.\n";
-		// A preset folder's file is written in the folder even when it's new
-		const bool inPreset = !cbpcPresetFolder.empty() && !IsCbpcPresetFile() && target == SaveTarget::Original;
+		// A preset folder's file is written in the folder even when it's new, whatever the target: the preset is read
+		// over the overwrite folder, and this file is looked for in the preset the next time
+		const bool inPreset = !cbpcPresetFolder.empty() && !IsCbpcPresetFile();
 		const std::string restPath = inPreset ? existingPath : GetTargetPath(GetCbpcOverrideFile(), existingPath, target);
 		if (!WriteTextFile(restPath, CBPC::PhysicsConfig::UpdateBounceText(text, rest), errorOut))
 			return false;
@@ -227,10 +241,31 @@ bool ActorScene::SaveCbpcPhysics(SaveTarget target, std::string& errorOut) {
 	if (cbpc)
 		cbpc->RefreshParams();
 
+	// What could be undone is from before the save: undoing it would show values the files don't have
+	ClearUndo(EditCbpcPhysics);
+
 	NotifyPhysicsChanged();
 	if (onPresetsChanged)
 		onPresetsChanged();
 	return true;
+}
+
+void ActorScene::FoldCollisionMix() {
+	if (collisionSets.empty())
+		return;
+
+	{
+		// The mix is the project's file now, with what it took of the presets in it
+		*collisionSets[0].file = *collision;
+		*collisionSets[0].original = *collision;
+		collisionSets[0].nodesOn.clear();
+		for (auto& node : collision->GetNodes())
+			if (!node.shapes.empty())
+				collisionSets[0].nodesOn.insert(node.name);
+		for (size_t i = 1; i < collisionSets.size(); i++)
+			collisionSets[i].nodesOn.clear();
+		RebuildCollisionMix();
+	}
 }
 
 bool ActorScene::SaveCollision(SaveTarget target, std::string& errorOut) {
@@ -255,23 +290,14 @@ bool ActorScene::SaveCollision(SaveTarget target, std::string& errorOut) {
 	wxLogMessage("Saved CBPC collision file '%s'.", wxString::FromUTF8(path));
 	collisionSaved = std::make_unique<CBPC::CollisionFile>(*collision);
 
-	if (!collisionSets.empty()) {
-		// The mix is the project's file now, with what it took of the presets in it
-		*collisionSets[0].file = *collision;
-		*collisionSets[0].original = *collision;
-		collisionSets[0].nodesOn.clear();
-		for (auto& node : collision->GetNodes())
-			if (!node.shapes.empty())
-				collisionSets[0].nodesOn.insert(node.name);
-		for (size_t i = 1; i < collisionSets.size(); i++)
-			collisionSets[i].nodesOn.clear();
-		RebuildCollisionMix();
-	}
+	FoldCollisionMix();
 
 	UpdateCollisionShapes();
 	NotifyCollisionChanged();
 	if (onPresetsChanged)
 		onPresetsChanged();
+	// What could be undone is from before the save: undoing it would show values the file doesn't have
+	ClearUndo(EditCollision);
 	return true;
 }
 
@@ -280,7 +306,7 @@ bool ActorScene::SaveSmpXmls(SaveTarget target, std::string& errorOut) {
 		if (doc.text == doc.original)
 			continue;
 
-		const std::string path = GetTargetPath(doc.path, FileExists(doc.sourceFile) ? doc.sourceFile : std::string(), target);
+		const std::string path = GetTargetPath(DataRelativePath(doc.path), FileExists(doc.sourceFile) ? doc.sourceFile : std::string(), target);
 		if (!WriteTextFile(path, doc.text, errorOut))
 			return false;
 
@@ -295,6 +321,12 @@ bool ActorScene::SaveSmpXmls(SaveTarget target, std::string& errorOut) {
 bool ActorScene::SaveFsmp(SaveTarget target, std::string& errorOut) {
 	if (!fsmpConfig)
 		LoadFsmpConfig();
+
+	// A file that couldn't be read has settings this would write a file without
+	if (!fsmpUnreadPath.empty()) {
+		errorOut = "FSMP's " + fsmpUnreadPath + " couldn't be read (it isn't valid JSON), so nothing is saved over it. Fix or move the file, then start BodyPhysics again.";
+		return false;
+	}
 
 	const std::string path = GetTargetPath(fsmpFolder + fsmpFileName, fsmpSourcePath, target);
 	if (!WriteTextFile(path, fsmpConfig->Write() + "\n", errorOut))
@@ -352,6 +384,7 @@ bool ActorScene::SaveCbpcPresetAio(SaveTarget target, std::string& errorOut) {
 			SelectCollisionShape(node, shape);
 	}
 
+	ClearUndo(EditCollision | EditCbpcPhysics);
 	NotifyPhysicsChanged();
 	NotifyCollisionChanged();
 	return true;
@@ -416,7 +449,7 @@ bool ActorScene::ExportSmpXmls(const std::string& folder, std::string& errorOut)
 	}
 
 	for (auto& [key, doc] : smpXmls)
-		if (!WriteTextFile(WithSeparator(folder) + doc.path, doc.text, errorOut))
+		if (!WriteTextFile(WithSeparator(folder) + DataRelativePath(doc.path), doc.text, errorOut))
 			return false;
 	return true;
 }
@@ -466,7 +499,13 @@ bool ActorScene::AddCollisionPreset(const std::string& fileName, std::string& er
 		if (node.shapes.empty() || node.roles == CBPC::RoleNone)
 			continue;
 		const CBPC::CollisionNode* own = project.FindNode(node.name);
-		if (!own || own->shapes.empty())
+		if (own && !own->shapes.empty())
+			continue;
+		// Not on top of a preset added before that has the node already: its shapes would be there twice
+		bool taken = false;
+		for (size_t s = 1; s < collisionSets.size() && !taken; s++)
+			taken = collisionSets[s].nodesOn.count(node.name) > 0;
+		if (!taken)
 			added.nodesOn.insert(node.name);
 	}
 
@@ -517,6 +556,9 @@ bool ActorScene::AddPhysicsPreset(const std::string& fileName, std::string& erro
 void ActorScene::RemoveAddedPresets() {
 	// The sections taken from presets go back to the installed values
 	for (auto& [section, values] : installedSections) {
+		// One that has them already may have been changed since
+		if (!physicsSectionSources.count(section))
+			continue;
 		cbpcConfig.config100[section] = values.first;
 		cbpcConfig.config0[section] = values.second;
 	}
@@ -545,6 +587,27 @@ void ActorScene::RemoveAddedPresets() {
 	Refresh();
 	NotifyCollisionChanged();
 	NotifyPhysicsChanged();
+	if (onPresetsChanged)
+		onPresetsChanged();
+}
+
+void ActorScene::DropMixSources(bool collisions, bool physics) {
+	if (physics) {
+		installedSections.clear();
+		physicsSectionSources.clear();
+		physicsPresets.clear();
+	}
+	if (mixSources.empty())
+		return;
+
+	for (auto& source : mixSources) {
+		if (collisions)
+			source.collisionSet = -1;
+		if (physics)
+			source.physicsPreset = -1;
+	}
+	mixSources.erase(std::remove_if(mixSources.begin(), mixSources.end(), [](const MixSource& source) { return source.collisionSet < 0 && source.physicsPreset < 0; }),
+					 mixSources.end());
 	if (onPresetsChanged)
 		onPresetsChanged();
 }
@@ -701,6 +764,11 @@ bool ActorScene::GetOriginalShape(int nodeIndex, int shapeIndex, CBPC::Collision
 		auto& savedNodes = collisionSaved->GetNodes();
 		if (static_cast<size_t>(nodeIndex) >= savedNodes.size() || static_cast<size_t>(shapeIndex) >= savedNodes[nodeIndex].shapes.size())
 			return false;
+		// A shape added or deleted since moved the others of the node: which was which isn't known then
+		auto& liveNodes = collision->GetNodes();
+		if (!collision || static_cast<size_t>(nodeIndex) >= liveNodes.size() || liveNodes[nodeIndex].name != savedNodes[nodeIndex].name
+			|| liveNodes[nodeIndex].shapes.size() != savedNodes[nodeIndex].shapes.size())
+			return false;
 		out = savedNodes[nodeIndex].shapes[shapeIndex];
 		return true;
 	}
@@ -714,6 +782,9 @@ bool ActorScene::GetOriginalShape(int nodeIndex, int shapeIndex, CBPC::Collision
 
 	const CBPC::CollisionNode* node = collisionSets[origin.set].original->FindNode(origin.node);
 	if (!node || origin.shape >= node->shapes.size())
+		return false;
+	const CBPC::CollisionNode* live = collisionSets[origin.set].file ? collisionSets[origin.set].file->FindNode(origin.node) : nullptr;
+	if (!live || live->shapes.size() != node->shapes.size())
 		return false;
 
 	out = node->shapes[origin.shape];
@@ -765,7 +836,8 @@ void ActorScene::ApplyPhysicsSectionSource(const std::string& section, int sourc
 		return;
 
 	// The installed values, kept the first time a preset takes the section
-	if (!installedSections.count(section))
+	// Kept again whenever the section has the installed values, with the changes made to them since
+	if (!installedSections.count(section) || !physicsSectionSources.count(section))
 		installedSections[section] = {cbpcConfig.config100[section], cbpcConfig.config0[section]};
 
 	const auto& installed = installedSections[section];
@@ -932,12 +1004,13 @@ bool ActorScene::AddCollisionShape(const std::string& bone, bool capsule, uint8_
 		return false;
 	}
 
-	// Select the new shape, the last one of its node
+	// Select the new shape: the last one of its node, or in a mix the project's, which come before the presets'
 	auto& nodes = collision->GetNodes();
 	for (size_t n = 0; n < nodes.size(); n++)
 		if (nodes[n].name == bone && !nodes[n].shapes.empty()) {
+			const int last = static_cast<int>(nodes[n].shapes.size()) - 1;
 			selNode = -2; // so SelectCollisionShape doesn't take it as already selected
-			SelectCollisionShape(static_cast<int>(n), static_cast<int>(nodes[n].shapes.size()) - 1);
+			SelectCollisionShape(static_cast<int>(n), collisionSets.empty() ? last : std::min(newShape, last));
 		}
 
 	if (roles & CBPC::RoleAffected) {
@@ -1102,6 +1175,7 @@ bool ActorScene::LoadFsmpConfig(std::string* errorOut) {
 	fsmpConfig = std::make_unique<FsmpJson>();
 	fsmpConfig->type = FsmpJson::Type::Object;
 	fsmpSourcePath.clear();
+	fsmpUnreadPath.clear();
 	fsmpFileName = "configs.json";
 
 	// The game's file, or the one saved to the overwrite folder, which Mod Organizer shows the game once it starts again
@@ -1130,6 +1204,7 @@ bool ActorScene::LoadFsmpConfig(std::string* errorOut) {
 			wxLogWarning("FSMP's '%s' couldn't be read: %s", wxString::FromUTF8(path), wxString::FromUTF8(error));
 			if (errorOut)
 				*errorOut = "FSMP's " + path + " couldn't be read: " + error;
+			fsmpUnreadPath = path;
 			ok = false;
 			continue;
 		}

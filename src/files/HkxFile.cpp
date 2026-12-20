@@ -889,6 +889,11 @@ bool DecompressSpline(const uint8_t* blob,
 					  const std::vector<uint32_t>& blockOffsets,
 					  uint32_t maskAndQuantSize,
 					  std::vector<Transform>& out) {
+	// The counts are the file's: a damaged one would ask for more memory than there is
+	if (uint64_t(numTracks) * 4 > blobSize || (numBlocks != 0 && uint64_t(numFrames) > uint64_t(numBlocks) * maxFramesPerBlock) || blockOffsets.size() < numBlocks
+		|| uint64_t(numFrames) * numTracks > 64u * 1024u * 1024u)
+		return false;
+
 	out.assign(size_t(numFrames) * numTracks, Transform{});
 	if (numTracks == 0 || numFrames == 0 || numBlocks == 0)
 		return true;
@@ -907,6 +912,9 @@ bool DecompressSpline(const uint8_t* blob,
 	for (uint32_t blockIdx = 0; blockIdx < numBlocks; ++blockIdx) {
 		uint32_t blockStart = blockOffsets[blockIdx];
 		uint32_t firstFrame = blockIdx * maxFramesPerBlock;
+		// Nothing left for the block, which a file with a full last block has
+		if (firstFrame >= numFrames)
+			break;
 		uint32_t framesInBlock = (blockIdx == numBlocks - 1) ? (numFrames - firstFrame) : maxFramesPerBlock;
 
 		// Parse masks (4 bytes per track).

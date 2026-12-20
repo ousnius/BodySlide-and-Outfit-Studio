@@ -150,6 +150,12 @@ private:
 	bool modified = false;
 	// Shapes were added or removed since the file was read or saved
 	bool structureChanged = false;
+
+public:
+	// Shapes were added or deleted since the file was read or saved: its lines were written anew from the shapes
+	bool IsStructureChanged() const { return structureChanged; }
+
+private:
 	std::vector<CollisionNode> nodes;
 	std::vector<std::string> affectedNodeNames;
 	std::vector<std::string> colliderNodeNames;

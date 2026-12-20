@@ -144,8 +144,13 @@ bool ActorScene::ImportCbpcPreset(const std::string& path, std::string& errorOut
 	std::string plugins = WithSeparator(path);
 	if (wxDirExists(wxPath + "\\SKSE\\Plugins"))
 		plugins = WithSeparator(path) + "SKSE\\Plugins\\";
+	else if (wxDirExists(wxPath + "\\Plugins"))
+		plugins = WithSeparator(path) + "Plugins\\";
 
-	const std::string label = FileNameOf(path.back() == '\\' ? path.substr(0, path.size() - 1) : path);
+	std::string trimmed = path;
+	while (!trimmed.empty() && (trimmed.back() == '\\' || trimmed.back() == '/'))
+		trimmed.pop_back();
+	const std::string label = FileNameOf(trimmed);
 	MixSource source;
 	source.label = label;
 
@@ -359,6 +364,11 @@ void ActorScene::ApplyNodeSource(const std::string& node, size_t source) {
 			else
 				collisionSets[s].nodesOn.erase(node);
 		}
+	}
+	else if (!collisionSets.empty() && source == 0) {
+		// The project has no shapes for the node: taking the project's is having none
+		for (size_t s = 1; s < collisionSets.size(); s++)
+			collisionSets[s].nodesOn.erase(node);
 	}
 
 	// The bounce of the node's section, when the source has it

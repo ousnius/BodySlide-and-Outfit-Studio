@@ -576,7 +576,7 @@ void RangeSliders::OnText(Live& row, size_t channelIndex) {
 		bool allSame = true;
 		for (auto& target : targets) {
 			float current = 0.0f;
-			if (!target.mirrored && target.get(current) && !Same(current, number))
+			if (!target.mirrored && target.get(current) && !Same(current, number) && Format(current) != Format(number))
 				allSame = false;
 		}
 		if (allSame) {

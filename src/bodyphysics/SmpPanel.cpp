@@ -37,37 +37,34 @@ struct MirrorState {
 };
 }
 
-SmpPanel::SmpPanel(wxWindow* parent, ActorScene* inScene)
+SmpPanel::SmpPanel(wxWindow* parent, ActorScene* inScene, Kind inKind)
 	: wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL)
-	, scene(inScene) {
+	, scene(inScene)
+	, kind(inKind) {
 	SetScrollRate(0, FromDIP(10));
 
 	wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
 
-	// The body's physics
-	wxStaticBoxSizer* bodyBox = new wxStaticBoxSizer(wxVERTICAL, this, _("Body Physics"));
-	wxWindow* bodyParent = bodyBox->GetStaticBox();
+	if (kind == Kind::Body) {
+		// The body's SMP object and genitals, on the SMP page
+		wxStaticBoxSizer* bodyBox = new wxStaticBoxSizer(wxVERTICAL, this, _("Body Physics"));
+		wxWindow* bodyParent = bodyBox->GetStaticBox();
 
-	const wxString modes[2] = {_("CBPC"), _("SMP")};
-	modeRadio = new wxRadioBox(bodyParent, wxID_ANY, _("The body bounces with"), wxDefaultPosition, wxDefaultSize, 2, modes, 2, wxRA_SPECIFY_COLS);
-	modeRadio->SetToolTip(_("CBPC: the body is moved and edited with CBPC (CBPC page). SMP: the body's SMP physics moves it and gives outfits a body to "
-							"collide with, like 3BA's full SMP or HIMBO's SMP bodies in the game, and CBPC is off."));
-	bodyBox->Add(modeRadio, 0, wxEXPAND | wxALL, 4);
+		wxBoxSizer* objectRow = new wxBoxSizer(wxHORIZONTAL);
+		objectLabel = new wxStaticText(bodyParent, wxID_ANY, _("SMP object"));
+		objectRow->Add(objectLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+		objectChoice = new wxChoice(bodyParent, wxID_ANY);
+		objectRow->Add(objectChoice, 1, wxALIGN_CENTER_VERTICAL);
+		bodyBox->Add(objectRow, 0, wxEXPAND | wxALL, 4);
 
-	wxBoxSizer* objectRow = new wxBoxSizer(wxHORIZONTAL);
-	objectLabel = new wxStaticText(bodyParent, wxID_ANY, _("SMP object"));
-	objectRow->Add(objectLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
-	objectChoice = new wxChoice(bodyParent, wxID_ANY);
-	objectRow->Add(objectChoice, 1, wxALIGN_CENTER_VERTICAL);
-	bodyBox->Add(objectRow, 0, wxEXPAND | wxALL, 4);
-
-	showObjectCheck = new wxCheckBox(bodyParent, wxID_ANY, _("Show the SMP object"));
-	showObjectCheck->SetValue(BodyPhysicsConfig.GetBoolValue("SMP/ShowObject", false));
-	showObjectCheck->SetToolTip(_("The game doesn't show it. Showing it shows the collision meshes outfits collide with."));
-	bodyBox->Add(showObjectCheck, 0, wxALL, 4);
-	genitalPanel = new GenitalPanel(bodyParent, scene);
-	bodyBox->Add(genitalPanel, 0, wxEXPAND | wxALL, 4);
-	sizer->Add(bodyBox, 0, wxEXPAND | wxALL, 6);
+		showObjectCheck = new wxCheckBox(bodyParent, wxID_ANY, _("Show the SMP object"));
+		showObjectCheck->SetValue(BodyPhysicsConfig.GetBoolValue("SMP/ShowObject", false));
+		showObjectCheck->SetToolTip(_("The game doesn't show it. Showing it shows the collision meshes outfits collide with."));
+		bodyBox->Add(showObjectCheck, 0, wxALL, 4);
+		genitalPanel = new GenitalPanel(bodyParent, scene);
+		bodyBox->Add(genitalPanel, 0, wxEXPAND | wxALL, 4);
+		sizer->Add(bodyBox, 0, wxEXPAND | wxALL, 6);
+	}
 
 	// The simulation
 	wxStaticBoxSizer* smpBox = new wxStaticBoxSizer(wxVERTICAL, this, _("HDT-SMP"));
@@ -86,20 +83,6 @@ SmpPanel::SmpPanel(wxWindow* parent, ActorScene* inScene)
 	buttons->Add(rebuildButton, 1);
 	smpBox->Add(buttons, 0, wxEXPAND | wxALL, 4);
 
-	wxFlexGridSizer* windGrid = new wxFlexGridSizer(2, FromDIP(4), FromDIP(6));
-	windGrid->AddGrowableCol(1);
-	windGrid->Add(new wxStaticText(smpParent, wxID_ANY, _("Wind")), 0, wxALIGN_CENTER_VERTICAL);
-	windSlider = new wxSlider(smpParent, wxID_ANY, BodyPhysicsConfig.GetIntValue("SMP/WindStrength", 0), 0, 100, wxDefaultPosition, wxDefaultSize, wxSL_VALUE_LABEL);
-	windSlider->SetToolTip(_("Wind strength, 0 for none."));
-	windGrid->Add(windSlider, 1, wxEXPAND);
-	windGrid->Add(new wxStaticText(smpParent, wxID_ANY, _("Direction")), 0, wxALIGN_CENTER_VERTICAL);
-	wxArrayString directions;
-	for (auto& name : Physics::WindDirectionNames())
-		directions.Add(wxGetTranslation(wxString::FromUTF8(name)));
-	windDirection = new wxChoice(smpParent, wxID_ANY, wxDefaultPosition, wxDefaultSize, directions);
-	windDirection->SetSelection(std::clamp(BodyPhysicsConfig.GetIntValue("SMP/WindDirection", static_cast<int>(directions.size()) - 1), 0, static_cast<int>(directions.size()) - 1));
-	windGrid->Add(windDirection, 1, wxEXPAND);
-	smpBox->Add(windGrid, 0, wxEXPAND | wxALL, 4);
 
 
 
@@ -211,18 +194,20 @@ SmpPanel::SmpPanel(wxWindow* parent, ActorScene* inScene)
 	}
 
 	// Long names are cut, not widening the page past the panel
-	for (wxWindow* window : std::initializer_list<wxWindow*>{objectChoice, windDirection, boneList, jointList, xmlLabel})
-		window->SetMinSize(wxSize(FromDIP(60), window->GetMinSize().GetHeight()));
+	for (wxWindow* window : std::initializer_list<wxWindow*>{objectChoice, boneList, jointList, xmlLabel})
+		if (window)
+			window->SetMinSize(wxSize(FromDIP(60), window->GetMinSize().GetHeight()));
 
 	SetSizer(sizer);
 	FitInside();
 
-	modeRadio->Bind(wxEVT_RADIOBOX, &SmpPanel::OnMode, this);
-	objectChoice->Bind(wxEVT_CHOICE, &SmpPanel::OnObject, this);
-	showObjectCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& event) {
-		BodyPhysicsConfig.SetBoolValue("SMP/ShowObject", event.IsChecked());
-		scene->SetSmpObjectVisible(event.IsChecked());
-	});
+	if (kind == Kind::Body) {
+		objectChoice->Bind(wxEVT_CHOICE, &SmpPanel::OnObject, this);
+		showObjectCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& event) {
+			BodyPhysicsConfig.SetBoolValue("SMP/ShowObject", event.IsChecked());
+			scene->SetSmpObjectVisible(event.IsChecked());
+		});
+	}
 	pauseButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { TogglePause(); });
 	resetButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { scene->ResetSmp(); });
 	rebuildButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
@@ -230,8 +215,6 @@ SmpPanel::SmpPanel(wxWindow* parent, ActorScene* inScene)
 		scene->SetSmpEnabled(scene->IsSmpEnabled());
 		SyncSmp();
 	});
-	windSlider->Bind(wxEVT_SLIDER, [this](wxCommandEvent&) { ApplyWind(); });
-	windDirection->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { ApplyWind(); });
 
 	showNotesCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { SyncSmp(); });
 	boneList->Bind(wxEVT_LISTBOX, &SmpPanel::OnBoneList, this);
@@ -260,6 +243,17 @@ SmpPanel::SmpPanel(wxWindow* parent, ActorScene* inScene)
 
 SmpPanel::~SmpPanel() = default;
 
+void SmpPanel::SetHeader(wxWindow* header) {
+	GetSizer()->Insert(0, header, 0, wxEXPAND);
+	Layout();
+	FitInside();
+}
+
+bool SmpPanel::ListsXml(const std::string& xml) const {
+	// GT Softbody's XMLs on the Softbody page, every other on the SMP page. A warning names its XML too.
+	return scene->IsSoftbodyXml(xml) == (kind == Kind::Softbody);
+}
+
 RangeSliders::Mode SmpPanel::GetEditMode() const {
 	return percentModeButton->GetValue() ? RangeSliders::Mode::Percent : RangeSliders::Mode::Value;
 }
@@ -271,7 +265,9 @@ std::string SmpPanel::SexKey() const {
 void SmpPanel::LoadSaved() {
 	wxBusyCursor busy;
 
-	ApplyWind();
+	// The wind is set on the view's Simulate row
+	const int directions = static_cast<int>(Physics::WindDirectionNames().size());
+	scene->SetSmpWind(std::clamp(BodyPhysicsConfig.GetIntValue("SMP/WindDirection", directions - 1), 0, directions - 1), BodyPhysicsConfig.GetIntValue("SMP/WindStrength", 0));
 
 	scene->SetSmpObjectVisible(showObjectCheck->GetValue());
 	scene->SetSmpEnabled(BodyPhysicsConfig.GetBoolValue("SMP/Enabled", true));
@@ -282,8 +278,15 @@ void SmpPanel::LoadSaved() {
 	const int index = objectChoice->GetSelection();
 	scene->SetSmpObject(index > 0 && static_cast<size_t>(index) <= objectNames.size() ? objectNames[index - 1] : std::string());
 
-	const bool smpBody = BodyPhysicsConfig["SMP/" + SexKey() + "/Mode"] == "SMP";
-	modeRadio->SetSelection(smpBody ? 1 : 0);
+	bool smpBody = BodyPhysicsConfig["SMP/" + SexKey() + "/Mode"] == "SMP";
+	// The page shown on the Physics tab picks the body's physics
+	const int asked = pageMode ? pageMode() : -1;
+	if (asked >= 0 && smpBody != (asked == 1)) {
+		smpBody = asked == 1;
+		BodyPhysicsConfig.SetValue("SMP/" + SexKey() + "/Mode", smpBody ? "SMP" : "CBPC");
+		if (smpBody)
+			BodyPhysicsConfig.SetBoolValue("SMP/Enabled", true);
+	}
 	scene->SetBodyMode(smpBody ? BodyMode::Smp : BodyMode::Cbpc);
 
 	SyncSmp();
@@ -312,12 +315,22 @@ void SmpPanel::FillObjects(const std::string& select) {
 }
 
 void SmpPanel::SyncSmp() {
-	genitalPanel->Sync();
-	const bool smpBody = scene->GetBodyMode() == BodyMode::Smp;
-	if (modeRadio->GetSelection() != (smpBody ? 1 : 0))
-		modeRadio->SetSelection(smpBody ? 1 : 0);
+	// The Softbody page's is brought up to date when it's shown
+	if (kind == Kind::Softbody && !IsShownOnScreen())
+		return;
 
-	objectChoice->Enable(!objectNames.empty() && (scene->IsFemale() || smpBody));
+	if (genitalPanel)
+		genitalPanel->Sync();
+	const bool smpBody = scene->GetBodyMode() == BodyMode::Smp;
+
+	if (objectChoice) {
+		objectChoice->Enable(!objectNames.empty() && (scene->IsFemale() || smpBody));
+		// The object worn, which the Softbody page takes off and this one puts back
+		auto worn = std::find(objectNames.begin(), objectNames.end(), scene->GetSmpObject());
+		const int index = worn == objectNames.end() ? 0 : static_cast<int>(worn - objectNames.begin()) + 1;
+		if (objectChoice->GetSelection() != index && (worn != objectNames.end() || scene->GetSmpObject().empty()))
+			objectChoice->SetSelection(index);
+	}
 	pauseButton->SetLabel(scene->IsSmpPaused() ? _("Go On") : _("Pause"));
 	pauseButton->Enable(scene->IsSmpRunning());
 
@@ -341,10 +354,12 @@ void SmpPanel::SyncSmp() {
 
 	wxArrayString warnings;
 	for (auto& warning : scene->GetSmpWarnings())
-		warnings.Add(wxString::FromUTF8(warning));
+		if (ListsXml(warning))
+			warnings.Add(wxString::FromUTF8(warning));
 	if (showNotesCheck->GetValue())
 		for (auto& note : scene->GetSmpInfos())
-			warnings.Add(wxString::FromUTF8(note));
+			if (ListsXml(note))
+				warnings.Add(wxString::FromUTF8(note));
 	if (warningList->GetStrings() != warnings)
 		warningList->Set(warnings);
 	warningList->Show(!warnings.empty());
@@ -372,15 +387,11 @@ void SmpPanel::SetSimulate(bool on) {
 	scene->SetSmpEnabled(on);
 }
 
-void SmpPanel::ApplyWind() {
-	BodyPhysicsConfig.SetValue("SMP/WindStrength", windSlider->GetValue());
-	BodyPhysicsConfig.SetValue("SMP/WindDirection", windDirection->GetSelection());
-	scene->SetSmpWind(windDirection->GetSelection(), windSlider->GetValue());
-}
+void SmpPanel::SetBodyMode(bool smpBody) {
+	if (smpBody == (scene->GetBodyMode() == BodyMode::Smp) && BodyPhysicsConfig["SMP/" + SexKey() + "/Mode"] == (smpBody ? "SMP" : "CBPC"))
+		return;
 
-void SmpPanel::OnMode(wxCommandEvent& WXUNUSED(event)) {
 	wxBusyCursor busy;
-	const bool smpBody = modeRadio->GetSelection() == 1;
 	BodyPhysicsConfig.SetValue("SMP/" + SexKey() + "/Mode", smpBody ? "SMP" : "CBPC");
 
 	// SMP moves the body only while it runs
@@ -423,6 +434,8 @@ void SmpPanel::FillBoneList() {
 	std::vector<std::pair<std::string, std::string>> entries;
 	wxArrayString items;
 	for (auto& bone : bones) {
+		if (!ListsXml(bone.xml))
+			continue;
 		entries.emplace_back(bone.xml, bone.name);
 		wxString item = wxString::FromUTF8(bone.name) + "  -  " + XmlFileName(bone.xml);
 		if (!bone.dynamic)

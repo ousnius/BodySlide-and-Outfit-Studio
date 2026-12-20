@@ -8,6 +8,7 @@ See the included LICENSE file
 #include <functional>
 #include <string>
 
+#include <wx/timer.h>
 #include <wx/wx.h>
 
 // Where the physics comes from: what the program starts with, and what the File menu's Open items set
@@ -51,6 +52,7 @@ private:
 	wxStaticText* contentsText = nullptr;
 	wxCheckBox* askCheck = nullptr;
 	wxButton* libraryButton = nullptr;
+	wxTimer describeTimer;
 
 	void Browse(bool folder);
 	void DescribePath();

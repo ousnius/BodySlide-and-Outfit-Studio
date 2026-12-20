@@ -44,7 +44,11 @@ public:
 
 		outSeconds = static_cast<float>((now - lastStepMicro).ToDouble() / 1000000.0);
 		lastStepMicro = now;
-		lastDrawMicro = now;
+		// The next frame is due a period after this one was, not after it got its turn: else every late wake-up
+		// adds to the period and the rate settles below the one asked for. After a stall it starts from now.
+		lastDrawMicro += Period();
+		if (now - lastDrawMicro >= Period())
+			lastDrawMicro = now;
 		return true;
 	}
 

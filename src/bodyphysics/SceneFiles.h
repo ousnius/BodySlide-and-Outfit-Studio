@@ -71,6 +71,17 @@ inline std::string WithSeparator(std::string folder) {
 	return folder;
 }
 
+// A path a NIF links (an SMP XML) as one below the game's Data folder: the links in the wild have forward slashes, a
+// leading slash, or "Data\" in front, which the game accepts
+inline std::string DataRelativePath(std::string path) {
+	std::replace(path.begin(), path.end(), '/', '\\');
+	while (!path.empty() && path.front() == '\\')
+		path.erase(0, 1);
+	if (Lower(path).rfind("data\\", 0) == 0)
+		path.erase(0, 5);
+	return path;
+}
+
 inline bool IsSamePath(const std::string& a, const std::string& b) {
 	if (a.empty() || b.empty())
 		return false;

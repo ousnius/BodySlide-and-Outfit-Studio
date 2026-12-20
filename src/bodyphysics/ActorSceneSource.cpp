@@ -162,7 +162,6 @@ bool ActorScene::SetSmpPreset(const std::string& path, std::string* errorOut) {
 	smpPreset = path;
 	smpPresetByPath = std::move(byPath);
 	smpPresetByName = std::move(byName);
-	BodyPhysicsConfig.SetValue("SMP/Preset", path);
 	wxLogMessage("SMP preset: %s", path.empty() ? wxString("(none, the load order's XMLs)") : wxString::FromUTF8(path));
 
 	// The XMLs are read again, from the preset where it has them
@@ -224,9 +223,12 @@ Part* ActorScene::FindSmpPresetBodyPart() {
 	if (smpPresetLinked)
 		return nullptr;
 
-	if (bodyMode == BodyMode::Smp && smpObject && smpObject->modNif)
+	// A body with physics of its own, like a Softbody one, takes the preset: the object worn with it is its
+	// collisions. Else the object is what moves the body.
+	Part* body = parts[static_cast<size_t>(PartKind::Body)].get();
+	if (bodyMode == BodyMode::Smp && smpObject && smpObject->modNif && !(body && body->hasSmpLinks))
 		return smpObject.get();
-	return parts[static_cast<size_t>(PartKind::Body)].get();
+	return body;
 }
 
 std::vector<std::string> ActorScene::GetSmpLinkedXmls() const {

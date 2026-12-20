@@ -249,14 +249,19 @@ void ActorPanel::LoadHead(const std::string& filePath) {
 			wxLogWarning("Neither High Poly Head's nor the game's head was found.");
 	}
 
-	scene->LoadHead(file);
-	BodyPhysicsConfig.SetValue("Actor/" + SexKey() + "/Head", filePath);
+	// A file that doesn't load isn't remembered, to be tried at every start
+	if (scene->LoadHead(file) || file.empty())
+		BodyPhysicsConfig.SetValue("Actor/" + SexKey() + "/Head", filePath);
+	else
+		wxMessageBox(wxString::Format(_("The head couldn't be loaded:\n%s"), wxString::FromUTF8(file)), _("Head"), wxOK | wxICON_WARNING, this);
 }
 
 void ActorPanel::LoadHair(const std::string& filePath) {
 	wxBusyCursor busy;
-	scene->LoadHair(filePath);
-	BodyPhysicsConfig.SetValue("Actor/" + SexKey() + "/Hair", filePath);
+	if (scene->LoadHair(filePath) || filePath.empty())
+		BodyPhysicsConfig.SetValue("Actor/" + SexKey() + "/Hair", filePath);
+	else
+		wxMessageBox(wxString::Format(_("The hair couldn't be loaded:\n%s"), wxString::FromUTF8(filePath)), _("Hair"), wxOK | wxICON_WARNING, this);
 	SyncSmp();
 }
 
@@ -275,8 +280,13 @@ void ActorPanel::SyncSmp() {
 
 void ActorPanel::OnSex(wxCommandEvent& WXUNUSED(event)) {
 	const Sex sex = sexRadio->GetSelection() == 1 ? Sex::Male : Sex::Female;
-	if (sex != scene->GetSex())
-		ApplySex(sex);
+	if (sex == scene->GetSex())
+		return;
+	if (onSexChanging && !onSexChanging()) {
+		sexRadio->SetSelection(scene->GetSex() == Sex::Male ? 1 : 0);
+		return;
+	}
+	ApplySex(sex);
 }
 
 void ActorPanel::OnBody(wxCommandEvent& WXUNUSED(event)) {

@@ -7,6 +7,7 @@ See the included LICENSE file
 
 #include "McpProtocol.h"
 
+#include <cmath>
 #include <map>
 #include <string>
 #include <vector>
@@ -62,7 +63,12 @@ inline double Number(const nlohmann::json& args, const char* name) {
 }
 
 inline float Float(const nlohmann::json& args, const char* name, float def) {
-	return Has(args, name) ? static_cast<float>(Number(args, name)) : def;
+	if (!Has(args, name))
+		return def;
+	const float value = static_cast<float>(Number(args, name));
+	if (!std::isfinite(value))
+		Wrong(name, "a number a float can hold");
+	return value;
 }
 
 inline int Int(const nlohmann::json& args, const char* name, int def) {
@@ -123,7 +129,10 @@ inline std::map<std::string, float> FloatMap(const nlohmann::json& args, const c
 	for (auto& item : value->items()) {
 		if (!item.value().is_number())
 			Wrong(name, "an object of names to numbers");
-		map[item.key()] = item.value().get<float>();
+		const float number = item.value().get<float>();
+		if (!std::isfinite(number))
+			Wrong(name, "an object of names to numbers a float can hold");
+		map[item.key()] = number;
 	}
 	return map;
 }

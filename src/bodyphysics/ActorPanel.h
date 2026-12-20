@@ -23,6 +23,8 @@ public:
 
 	// Called after the actor was set up for another sex, so the collision file can follow
 	std::function<void()> onSexChanged;
+	// Asked before the sex changes, which drops the unsaved CBPC changes: false keeps the sex
+	std::function<bool()> onSexChanging;
 
 	// Sets the actor up as it was last time
 	void LoadSavedActor();

@@ -593,7 +593,7 @@ bool CbpcPanel::SavePhysics() {
 
 	SaveTarget target = SaveTarget::Overwrite;
 	bool aio = false;
-	if (!AskSaveTarget(this, _("Save CBPC Physics"), files, scene->GetOverwriteFolder(), target, preset ? &aio : nullptr))
+	if (!AskSaveTarget(this, _("Save CBPC Physics"), files, scene->GetOverwriteFolder(), target, preset && !scene->IsCbpcPresetFile() ? &aio : nullptr))
 		return false;
 
 	wxBusyCursor busy;
@@ -678,6 +678,9 @@ void CbpcPanel::UnloadPresetFolder() {
 /* Collision file */
 
 void CbpcPanel::LoadActorCollisionFile() {
+	const bool asked = changesHandled;
+	changesHandled = false;
+
 	// No physics chosen yet
 	if (scene->IsPhysicsHeld()) {
 		shownSection.clear();
@@ -687,7 +690,7 @@ void CbpcPanel::LoadActorCollisionFile() {
 	}
 
 	// The other sex has a file of its own, so changes to this one would be lost
-	if (scene->IsCollisionModified()) {
+	if (scene->IsCollisionModified() && !asked) {
 		const CBPC::CollisionFile* file = scene->GetCollisionFile();
 		if (wxMessageBox(wxString::Format(_("Save the changes to the collision file?\n%s"), wxString::FromUTF8(file->GetFileName())),
 						 _("CBPC Collision"),
@@ -838,7 +841,7 @@ bool CbpcPanel::SaveCollision() {
 
 	SaveTarget target = SaveTarget::Overwrite;
 	bool aio = false;
-	if (!AskSaveTarget(this, title, scene->GetCollisionSaveFiles(), scene->GetOverwriteFolder(), target, preset ? &aio : nullptr))
+	if (!AskSaveTarget(this, title, scene->GetCollisionSaveFiles(), scene->GetOverwriteFolder(), target, preset && !scene->IsCbpcPresetFile() ? &aio : nullptr))
 		return false;
 
 	wxBusyCursor busy;
@@ -1205,9 +1208,12 @@ void CbpcPanel::UpdateValueTexts() {
 				text += valueOf(e, weights == 2 ? 1 : 0);
 		}
 
-		// Don't overwrite what's being typed
-		if (!valueTexts[axis]->HasFocus())
+		// Don't overwrite what's being typed. A box that only has the focus follows the value, or leaving it
+		// would put its old number back.
+		if (!valueTexts[axis]->HasFocus() || !valueTexts[axis]->IsModified()) {
 			valueTexts[axis]->ChangeValue(text);
+			valueTexts[axis]->DiscardEdits();
+		}
 
 		valueTexts[axis]->SetEditable(single);
 	}
@@ -1218,6 +1224,11 @@ void CbpcPanel::OnValueEntered(int axis) {
 	int shapeIndex = -1;
 	if (!HasSelection(nodeIndex, shapeIndex) || !valueTexts[axis]->IsEditable() || !scene->CanEditCbpc())
 		return;
+
+	// Only what was typed is a value to set
+	if (!valueTexts[axis]->IsModified())
+		return;
+	valueTexts[axis]->DiscardEdits();
 
 	const auto& shape = scene->GetCollisionFile()->GetNodes()[nodeIndex].shapes[shapeIndex];
 	const int ends = shape.capsule ? GetEnds() : 1;
@@ -1234,7 +1245,8 @@ void CbpcPanel::OnValueEntered(int axis) {
 	const auto& point = shape.points[ends == 2 ? 1 : 0];
 	const int w = weights == 2 ? 1 : 0;
 	const float current = axis == 0 ? point.offset[w].x : axis == 1 ? point.offset[w].y : axis == 2 ? point.offset[w].z : point.radius[w];
-	if (std::fabs(value - current) < 1e-6f)
+	// The box shows three decimals: the text it showed given back, as on leaving the box, changes nothing
+	if (std::fabs(value - current) < 1e-6f || CBPC::CollisionFile::FormatNumber(value) == CBPC::CollisionFile::FormatNumber(current))
 		return;
 
 	Vector3 offsetChange;
@@ -1249,7 +1261,7 @@ void CbpcPanel::OnValueEntered(int axis) {
 		radiusChange = value - current;
 
 	scene->BeginEdit(ActorScene::EditCollision, "Collision shape");
-	scene->EditCollisionShape(nodeIndex, shapeIndex, ends, weights, offsetChange, radiusChange, mirrorCheck->GetValue());
+	scene->EditCollisionShape(nodeIndex, shapeIndex, ends, weights, offsetChange, radiusChange, mirrorCheck->GetValue(), true);
 	scene->EndEdit();
 
 	valueTexts[axis]->ChangeValue(wxEmptyString);

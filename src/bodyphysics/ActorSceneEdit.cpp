@@ -228,8 +228,6 @@ bool ActorScene::SetCbpcPresetFolder(const std::string& folder, std::string* err
 
 	cbpcPresetFolder = plugins;
 	cbpcCollisionPreset = collisionPreset;
-	BodyPhysicsConfig.SetValue("CBPC/PresetFolder", plugins);
-	BodyPhysicsConfig.SetValue("CBPC/CollisionPreset", collisionPreset);
 	wxLogMessage("CBPC preset: %s%s",
 				 plugins.empty() ? wxString("(none)") : wxString::FromUTF8(plugins),
 				 collisionPreset.empty() ? wxString() : wxString(", collisions ") + wxString::FromUTF8(collisionPreset));
@@ -244,6 +242,7 @@ bool ActorScene::SetCbpcPresetFolder(const std::string& folder, std::string* err
 	cbpcConfigLoaded = false;
 	cbpcPhysicsModified = false;
 	cbpcEditedSettings.clear();
+	DropMixSources(false, true);
 	ClearUndo();
 
 	bool ok = EnsureCbpcConfig(errorOut);
@@ -697,6 +696,7 @@ void ActorScene::CaptureEditState(const EditEntry& entry, EditState& state) cons
 		state.cbpcEdited = cbpcEditedSettings;
 		state.cbpcModified = cbpcPhysicsModified;
 		state.sectionSources = physicsSectionSources;
+		state.installedSections = installedSections;
 	}
 
 	if (entry.scope & EditSmp)
@@ -740,6 +740,13 @@ void ActorScene::RestoreEditState(const EditEntry& entry, const EditState& state
 		}
 		else {
 			*collision = *state.collision;
+			// The selection may be of a node or shape the file as it was doesn't have
+			auto& restored = collision->GetNodes();
+			if (selNode >= static_cast<int>(restored.size()) || (selNode >= 0 && selShape >= static_cast<int>(restored[selNode].shapes.size()))) {
+				selNode = -1;
+				selShape = -1;
+			}
+			multiSelection.clear();
 			RebuildMirrorNodes();
 			if (cbpc)
 				cbpc->SetCollisions(collision.get());
@@ -758,6 +765,7 @@ void ActorScene::RestoreEditState(const EditEntry& entry, const EditState& state
 		cbpcEditedSettings = state.cbpcEdited;
 		cbpcPhysicsModified = state.cbpcModified;
 		physicsSectionSources = state.sectionSources;
+		installedSections = state.installedSections;
 		if (cbpc)
 			cbpc->RefreshParams();
 		if (onPresetsChanged)
@@ -855,6 +863,33 @@ void ActorScene::ClearUndo() {
 	undoStack.clear();
 	redoStack.clear();
 	NotifyUndoChanged();
+}
+
+void ActorScene::ClearUndo(int scope) {
+	// A change of several scopes goes as a whole, and with it the other changes of its scopes: what stays must
+	// not be of a state from before one that's gone
+	for (bool wider = true; wider;) {
+		wider = false;
+		for (auto* stack : {&undoStack, &redoStack})
+			for (auto& entry : *stack)
+				if ((entry->scope & scope) && (entry->scope | scope) != scope) {
+					scope |= entry->scope;
+					wider = true;
+				}
+	}
+
+	if (pendingEdit && (pendingEdit->scope & scope))
+		pendingEdit.reset();
+
+	auto drop = [scope](std::vector<std::unique_ptr<EditEntry>>& stack) {
+		const size_t before = stack.size();
+		stack.erase(std::remove_if(stack.begin(), stack.end(), [scope](const std::unique_ptr<EditEntry>& entry) { return (entry->scope & scope) != 0; }), stack.end());
+		return stack.size() != before;
+	};
+	const bool undone = drop(undoStack);
+	const bool redone = drop(redoStack);
+	if (undone || redone)
+		NotifyUndoChanged();
 }
 
 void ActorScene::NotifyUndoChanged() {
@@ -955,8 +990,8 @@ ActorScene::SmpXmlDoc* ActorScene::LoadSmpXml(const std::string& xmlPath, const 
 		doc.fromPreset = true;
 		wxLogMessage("HDT-SMP: %s from the preset: %s", wxString::FromUTF8(relPath), wxString::FromUTF8(presetFile));
 	}
-	else if (!overwrite.empty() && ReadTextFile(overwrite + relPath, doc.text)) {
-		doc.sourceFile = overwrite + relPath;
+	else if (!overwrite.empty() && ReadTextFile(overwrite + DataRelativePath(relPath), doc.text)) {
+		doc.sourceFile = overwrite + DataRelativePath(relPath);
 	}
 	else {
 		auto stream = GameDataStream::OpenPhysicsXml(xmlPath, nifPath);
@@ -967,7 +1002,7 @@ ActorScene::SmpXmlDoc* ActorScene::LoadSmpXml(const std::string& xmlPath, const 
 		content << stream->rdbuf();
 		doc.text = content.str();
 
-		const std::string loose = WithSeparator(Config["GameDataPath"]) + relPath;
+		const std::string loose = WithSeparator(Config["GameDataPath"]) + DataRelativePath(relPath);
 		doc.sourceFile = wxFileExists(wxString::FromUTF8(loose)) ? loose : relPath + " (in an archive)";
 	}
 

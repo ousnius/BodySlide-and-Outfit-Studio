@@ -155,6 +155,22 @@ SceneView::SceneView(wxWindow* parent)
 	wxButton* resetViewButton = new wxButton(toolBar, wxID_ANY, _("Reset View"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
 	resetViewButton->SetToolTip(_("Put the body back where it stood, and the camera (Ctrl+Home)."));
 	resetViewButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ResetBodyAndCamera(); });
+	lockViewToggle = new wxToggleButton(toolBar, wxID_ANY, _("Lock View"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+	lockViewToggle->SetToolTip(_("Lock the view to the area of the body in the middle of it. The camera then follows that area while the body is "
+								 "moved, turned or animated, and keeps looking at it from the same side, with the horizon level. The mouse still "
+								 "turns, moves and zooms the camera, around the locked area."));
+	lockViewToggle->Bind(wxEVT_TOGGLEBUTTON, [this](wxCommandEvent& event) { SetCameraLock(event.IsChecked()); });
+	lockTurnCheck = new wxCheckBox(toolBar, wxID_ANY, _("Turn with it"));
+	lockTurnCheck->SetValue(BodyPhysicsConfig.GetBoolValue("View/LockTurn", true));
+	lockTurnCheck->SetToolTip(_("With the view locked: on, the camera also turns with the locked area, so it keeps showing the same side of the body "
+								"however the body is turned (the horizon stays level). Off, the camera keeps its own angle and only follows where "
+								"the area goes."));
+	lockTurnCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& event) {
+		BodyPhysicsConfig.SetBoolValue("View/LockTurn", event.IsChecked());
+		// From the camera as it is now, not a jump to where the other way would have had it
+		CaptureCameraLock();
+		RequestRender();
+	});
 
 	// What simulates, in one place for CBPC and SMP; the pages hold their settings
 	cbpcToggle = new wxToggleButton(toolBar, wxID_ANY, _("CBPC"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
@@ -198,6 +214,20 @@ SceneView::SceneView(wxWindow* parent)
 	gameFpsSpin->Bind(wxEVT_SPINCTRL, [applyFps](wxSpinEvent&) { applyFps(); });
 	gameFpsSpin->Bind(wxEVT_TEXT_ENTER, [applyFps](wxCommandEvent&) { applyFps(); });
 
+	// SMP's wind, for hair, cloth and the body's SMP
+	windSlider = new wxSlider(toolBar, wxID_ANY, BodyPhysicsConfig.GetIntValue("SMP/WindStrength", 0), 0, 100, wxDefaultPosition, FromDIP(wxSize(90, -1)));
+	windSlider->SetToolTip(_("Wind strength for the SMP simulation, 0 for none."));
+	windText = new wxStaticText(toolBar, wxID_ANY, wxString::Format("%d", windSlider->GetValue()), wxDefaultPosition, FromDIP(wxSize(24, -1)));
+	wxArrayString windDirections;
+	for (auto& name : Physics::WindDirectionNames())
+		windDirections.Add(wxGetTranslation(wxString::FromUTF8(name)));
+	windDirection = new wxChoice(toolBar, wxID_ANY, wxDefaultPosition, wxDefaultSize, windDirections);
+	windDirection->SetSelection(
+		std::clamp(BodyPhysicsConfig.GetIntValue("SMP/WindDirection", static_cast<int>(windDirections.size()) - 1), 0, static_cast<int>(windDirections.size()) - 1));
+	windDirection->SetToolTip(_("Where the wind blows to."));
+	windSlider->Bind(wxEVT_SLIDER, [this](wxCommandEvent&) { ApplyWind(); });
+	windDirection->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { ApplyWind(); });
+
 	wxBoxSizer* rowPhysics = new wxBoxSizer(wxHORIZONTAL);
 	rowPhysics->Add(new wxStaticText(toolBar, wxID_ANY, _("Simulate")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
 	rowPhysics->Add(cbpcToggle, 0, wxALIGN_CENTER_VERTICAL);
@@ -208,6 +238,11 @@ SceneView::SceneView(wxWindow* parent)
 	rowPhysics->Add(new wxStaticText(toolBar, wxID_ANY, _("Game")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
 	rowPhysics->Add(gameFpsSpin, 0, wxALIGN_CENTER_VERTICAL);
 	rowPhysics->Add(new wxStaticText(toolBar, wxID_ANY, _("FPS")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 4);
+	rowPhysics->Add(new wxStaticLine(toolBar, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLI_VERTICAL), 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
+	rowPhysics->Add(new wxStaticText(toolBar, wxID_ANY, _("Wind")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+	rowPhysics->Add(windSlider, 0, wxALIGN_CENTER_VERTICAL);
+	rowPhysics->Add(windText, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 2);
+	rowPhysics->Add(windDirection, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 4);
 
 	wxBoxSizer* rowWeight = new wxBoxSizer(wxHORIZONTAL);
 	rowWeight->Add(new wxStaticText(toolBar, wxID_ANY, _("Weight")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
@@ -220,6 +255,8 @@ SceneView::SceneView(wxWindow* parent)
 	rowWeight->Add(mouseCameraRadio, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
 	rowWeight->Add(mouseBodyRadio, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
 	rowWeight->Add(resetViewButton, 0, wxALIGN_CENTER_VERTICAL);
+	rowWeight->Add(lockViewToggle, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 4);
+	rowWeight->Add(lockTurnCheck, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 4);
 
 	wxBoxSizer* rowAnimation = new wxBoxSizer(wxHORIZONTAL);
 	rowAnimation->Add(new wxStaticText(toolBar, wxID_ANY, _("Animation")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
@@ -235,7 +272,9 @@ SceneView::SceneView(wxWindow* parent)
 	const wxString overlayNames[] = {_("Physics"), _("Collisions"), _("Skeleton"), _("All"), _("Mesh only")};
 	overlayChoice = new wxChoice(toolBar, wxID_ANY, wxDefaultPosition, wxDefaultSize, BodyPhysics::OverlayModeCount, overlayNames);
 	overlayChoice->SetSelection(1);
-	overlayChoice->SetToolTip(_("What's drawn over the meshes, the wheel cycles it: Physics, the nodes of the page picked on the Physics tab - the "
+	overlayChoice->SetToolTip(_("What's drawn over the meshes, the wheel cycles it. The page picked on the Physics tab is the physics that runs, and only "
+								"its own is drawn: CBPC's on the CBPC page, SMP's on the SMP and Softbody pages (as collisions, the collision meshes of "
+								"the SMP object or Softbody collision object worn). Physics, the nodes - the "
 								"bones CBPC (green), SMP or GT Softbody (orange) move, click one to edit it; "
 								"the collision shapes, click one to select it, Ctrl+click for more; the skeleton; all of them, where a right click on "
 								"a bone of the skeleton adds a collision shape to it; or the meshes only."));
@@ -503,13 +542,41 @@ bool SceneView::WantsPoseRotations(const std::string& shapeName) {
 	return m && m->modelSpace;
 }
 
-void SceneView::SetShapeVisible(const std::string& shapeName, bool visible) {
+void SceneView::SetShapeVisible(const std::string& shapeName, bool visible, bool evenHelper) {
 	Mesh* m = gls.GetMesh(shapeName);
 	if (!m)
 		return;
 
 	// Helper shapes stay hidden
-	gls.SetMeshVisibility(shapeName, visible && !m->bHelperShape);
+	gls.SetMeshVisibility(shapeName, visible && (evenHelper || !m->bHelperShape));
+}
+
+void SceneView::SetShapeHighlight(const std::string& shapeName, bool highlight) {
+	auto saved = highlightedShapes.find(shapeName);
+	if (!highlight && saved == highlightedShapes.end())
+		return;
+
+	Mesh* m = gls.GetMesh(shapeName);
+	if (!m) {
+		if (saved != highlightedShapes.end())
+			highlightedShapes.erase(saved);
+		return;
+	}
+
+	if (highlight) {
+		// A mesh loaded again under the name is highlighted anew
+		if (saved == highlightedShapes.end() || m->rendermode != Mesh::RenderMode::LitSolid)
+			highlightedShapes[shapeName] = {m->rendermode, m->color, m->prop.alpha};
+		m->rendermode = Mesh::RenderMode::LitSolid;
+		m->color = Vector3(0.25f, 0.8f, 0.95f);
+		m->prop.alpha = 0.5f;
+	}
+	else {
+		m->rendermode = saved->second.mode;
+		m->color = saved->second.color;
+		m->prop.alpha = saved->second.alpha;
+		highlightedShapes.erase(saved);
+	}
 }
 
 void SceneView::SetCollisionShapes(const std::vector<SceneCollisionShape>& shapes) {
@@ -894,7 +961,85 @@ std::vector<std::pair<float, std::pair<int, int>>> SceneView::PickCollisionShape
 
 void SceneView::Render() {
 	if (glReady)
-		gls.RenderOneFrame();
+		DrawFrame();
+}
+
+void SceneView::DrawFrame() {
+	ApplyCameraLock();
+	gls.RenderOneFrame();
+}
+
+void SceneView::SetCameraLock(bool on) {
+	lockBone.clear();
+	if (on && scene && glReady) {
+		// The bone the middle of the view looks at
+		const wxSize size = canvas->GetClientSize();
+		Vector3 dir;
+		Vector3 origin;
+		gls.GetPickRay(size.GetWidth() / 2, size.GetHeight() / 2, nullptr, dir, origin);
+		lockBone = scene->FindPoseBoneNearRay(Mesh::TransformPosMeshToNif(origin), Mesh::TransformDirMeshToNif(dir));
+		if (lockBone.empty())
+			lockBone = "NPC Pelvis [Pelv]";
+		CaptureCameraLock();
+
+		nifly::MatTransform pose;
+		if (!scene->GetPoseBone(lockBone, pose))
+			lockBone.clear();
+		else if (onNote)
+			onNote(wxString::Format(_("View locked to %s."), wxString::FromUTF8(lockBone)));
+	}
+
+	if (lockViewToggle && lockViewToggle->GetValue() != !lockBone.empty())
+		lockViewToggle->SetValue(!lockBone.empty());
+	RequestRender();
+}
+
+void SceneView::CaptureCameraLock() {
+	nifly::MatTransform pose;
+	if (lockBone.empty() || !scene || !glReady || !scene->GetPoseBone(lockBone, pose))
+		return;
+
+	// The camera turns around the bone from here on, which moves nothing in the view
+	gls.SetRotationCenter(Mesh::TransformPosNifToMesh(pose.translation));
+
+	const auto camera = gls.GetCamera();
+	lockViewPos = camera.camPos + camera.camRotOffset;
+
+	constexpr float degToRad = 3.14159265f / 180.0f;
+	const float yaw = camera.camRot.y * degToRad;
+	const float pitch = camera.camRot.x * degToRad;
+	const Vector3 forward(std::cos(pitch) * std::sin(yaw), -std::sin(pitch), -std::cos(pitch) * std::cos(yaw));
+	lockLocalDir = pose.rotation.Transpose() * Mesh::TransformDirMeshToNif(forward);
+}
+
+void SceneView::ApplyCameraLock() {
+	nifly::MatTransform pose;
+	if (lockBone.empty() || !scene || !glReady || !scene->GetPoseBone(lockBone, pose))
+		return;
+
+	auto camera = gls.GetCamera();
+
+	// The side of the body the camera looked from, with no roll: the turntable's yaw and pitch only
+	Vector3 forward = Mesh::TransformDirNifToMesh(pose.rotation * lockLocalDir);
+	if (lockTurnCheck && lockTurnCheck->GetValue() && forward.length() > 1e-6f) {
+		forward.Normalize();
+		constexpr float radToDeg = 180.0f / 3.14159265f;
+		const float flat = std::sqrt(forward.x * forward.x + forward.z * forward.z);
+		// Close to straight up or down the yaw would spin: the last one stays
+		if (flat > 0.1f)
+			camera.camRot.y = std::atan2(forward.x, -forward.z) * radToDeg;
+		camera.camRot.x = std::clamp(std::atan2(-forward.y, flat) * radToDeg, -85.0f, 85.0f);
+	}
+
+	// The bone stays where it was in front of the camera
+	camera.camRotOffset = Mesh::TransformPosNifToMesh(pose.translation) + camera.camOffset;
+	const Vector3 position = lockViewPos - camera.camRotOffset;
+	camera.camPos.x = position.x;
+	camera.camPos.y = position.y;
+	// The orthographic zoom comes from the distance
+	if (camera.perspective)
+		camera.camPos.z = position.z;
+	gls.SetCamera(camera);
 }
 
 bool SceneView::RenderImage(int width, int height, const std::string& viewPreset, wxImage& out) {
@@ -925,6 +1070,7 @@ bool SceneView::RenderImage(int width, int height, const std::string& viewPreset
 bool SceneView::SetViewPreset(const std::string& name) {
 	if (!glReady || !gls.SetViewPreset(name))
 		return false;
+	CaptureCameraLock();
 	Render();
 	return true;
 }
@@ -1168,6 +1314,14 @@ void SceneView::SyncPhysicsBar() {
 						  "\n\n" + smpStatus);
 }
 
+void SceneView::ApplyWind() {
+	BodyPhysicsConfig.SetValue("SMP/WindStrength", windSlider->GetValue());
+	BodyPhysicsConfig.SetValue("SMP/WindDirection", windDirection->GetSelection());
+	windText->SetLabel(wxString::Format("%d", windSlider->GetValue()));
+	if (scene)
+		scene->SetSmpWind(windDirection->GetSelection(), windSlider->GetValue());
+}
+
 void SceneView::SetGameFps(int fps) {
 	if (gameFpsSpin && gameFpsSpin->GetValue() != fps)
 		gameFpsSpin->SetValue(fps);
@@ -1198,7 +1352,7 @@ void SceneView::OnIdle(wxIdleEvent& event) {
 
 void SceneView::RequestRender() {
 	if (!pumpActive)
-		gls.RenderOneFrame();
+		DrawFrame();
 }
 
 void SceneView::OnCanvasLeftClick(int x, int y, bool ctrl) {
@@ -1389,6 +1543,7 @@ void SceneView::RightDrag(int dX, int dY) {
 
 	const float yawDegrees = gls.TurnTableCamera(dX);
 	gls.PitchCamera(dY);
+	CaptureCameraLock();
 	if (scene)
 		scene->InjectCameraYaw(yawDegrees);
 	RequestRender();
@@ -1407,10 +1562,12 @@ void SceneView::LeftDrag(int dX, int dY) {
 	}
 
 	gls.PanCamera(dX, dY);
+	CaptureCameraLock();
 	RequestRender();
 }
 
 void SceneView::ResetBodyAndCamera() {
+	SetCameraLock(false);
 	if (scene)
 		scene->ResetBodyTransform();
 	ResetCamera();
@@ -1418,6 +1575,7 @@ void SceneView::ResetBodyAndCamera() {
 
 void SceneView::MouseWheel(int dW) {
 	gls.DollyCamera(dW);
+	CaptureCameraLock();
 	RequestRender();
 }
 
@@ -1439,6 +1597,9 @@ SceneCanvas::SceneCanvas(SceneView* inView, const wxGLAttributes& attribs)
 	Bind(wxEVT_PAINT, &SceneCanvas::OnPaint, this);
 	Bind(wxEVT_KEY_UP, &SceneCanvas::OnKeyUp, this);
 	Bind(wxEVT_LEFT_DOWN, &SceneCanvas::OnLeftDown, this);
+	// The second press of a quick pair comes as a double click
+	Bind(wxEVT_LEFT_DCLICK, &SceneCanvas::OnLeftDown, this);
+	Bind(wxEVT_RIGHT_DCLICK, &SceneCanvas::OnRightDown, this);
 	Bind(wxEVT_LEFT_UP, &SceneCanvas::OnLeftUp, this);
 	Bind(wxEVT_RIGHT_DOWN, &SceneCanvas::OnRightDown, this);
 	Bind(wxEVT_RIGHT_UP, &SceneCanvas::OnRightUp, this);
@@ -1476,6 +1637,7 @@ void SceneCanvas::OnLeftDown(wxMouseEvent& event) {
 	leftDownPosition = event.GetPosition();
 	lastMousePosition = event.GetPosition();
 	leftDragged = false;
+	leftPressed = true;
 	SetFocus();
 
 	event.Skip();
@@ -1486,7 +1648,8 @@ void SceneCanvas::OnLeftUp(wxMouseEvent& event) {
 		ReleaseMouse();
 
 	// A click without moving picks a collision shape, a drag only moved the view
-	const bool clicked = !leftDragged;
+	const bool clicked = leftPressed && !leftDragged;
+	leftPressed = false;
 	leftDragged = false;
 	if (clicked)
 		view->OnCanvasLeftClick(event.GetX(), event.GetY(), event.ControlDown());
@@ -1497,14 +1660,16 @@ void SceneCanvas::OnRightDown(wxMouseEvent& event) {
 	rightDownPosition = event.GetPosition();
 	lastMousePosition = event.GetPosition();
 	rightDragged = false;
+	rightPressed = true;
 	SetFocus();
 	event.Skip();
 }
 
 void SceneCanvas::OnRightUp(wxMouseEvent& event) {
-	if (!rightDragged)
+	if (rightPressed && !rightDragged)
 		view->OnCanvasRightClick(event.GetX(), event.GetY());
 
+	rightPressed = false;
 	rightDragged = false;
 }
 
