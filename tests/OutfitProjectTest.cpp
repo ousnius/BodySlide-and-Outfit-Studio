@@ -2633,7 +2633,7 @@ TEST_CASE("Shrinkwrap attachments transfer only the active slider and leave exis
 	SECTION("Follow") {}
 	SECTION("Rigid") { region.rigid = true; }
 	AttachmentPose pose;
-	REQUIRE(pose.Bind(session, region, 10, surface, project, *reference, *source, step));
+	REQUIRE(pose.Bind(session.cage.Rest(), region, 10, surface, project, *reference, *source, step));
 	REQUIRE(session.Evaluate(Preview::Attached, 0, surface, nullptr, {}));
 	Points before, other, bodyDiff, base;
 	REQUIRE(f.ops.GetSliderDeltas(f.skirt, "Grow", before).ok);

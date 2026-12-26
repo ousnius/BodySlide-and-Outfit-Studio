@@ -16,6 +16,9 @@ struct Section {
 	size_t contact = SIZE_MAX, left = SIZE_MAX, right = SIZE_MAX;
 };
 
+using VertexGroup = std::vector<size_t>;
+using VertexGroups = std::vector<VertexGroup>;
+
 enum class Direction { None, Model, Lattice, SourceNormal, ReferenceNormal, Nearest };
 struct PathOptions {
 	Direction direction = Direction::None;
@@ -52,6 +55,15 @@ public:
 	Status ProjectVertices(const Points& source, const Points& normals, const std::vector<float>& mask, const PathOptions& options, Points& result) const;
 	// Closed rectangular bands only. A masked corner protects its entire loop.
 	Status ProjectStrap(const Surface& source, const std::vector<float>& mask, const PathOptions& options, Points& result) const;
+	// Each group moves rigidly. Without user groups, use automatic strap loops.
+	// A full mask protects its group. Ungrouped vertices move only with attachments.
+	Status ProjectGroups(const Surface& source,
+						 const VertexGroups& groups,
+						 const std::vector<float>& mask,
+						 const Points& goals,
+						 const std::vector<float>& weights,
+						 const PathOptions& options,
+						 Points& result) const;
 	Status Reset(Surface surface);
 };
 

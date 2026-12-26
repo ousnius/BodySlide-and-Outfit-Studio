@@ -6,6 +6,7 @@ See the included LICENSE file
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <utility>
 
 namespace AdaptiveShrinkwrap {
@@ -426,6 +427,238 @@ Status ProjectionSurface::ProjectStrap(const Surface& source, const std::vector<
 		auto rest = loops[j].center - loops[i].center, fitted = centers[j] - centers[i];
 		if (fitted.dot(rest) <= 0 || fitted.length() < .25f * rest.length() || fitted.length() > 3 * rest.length())
 			return {Error::Path, i};
+	}
+	result.swap(output);
+	return {};
+}
+
+namespace {
+// One pin leaves all rotation free and a line of pins leaves twist free.
+// Retain the transported profile in those directions instead of picking
+// an arbitrary rotation from equally good fits.
+void FitPins(const VertexGroup& group, Points& output, const Points& from, const Points& to, const std::vector<float>& weights) {
+	Vector3 axis;
+	for (auto p : from) {
+		auto d = p - from.front();
+		if (d.length() > axis.length())
+			axis = d;
+	}
+	bool line = Unit(axis);
+	if (line)
+		for (auto p : from)
+			if ((p - from.front()).cross(axis).length() > 1e-6f) {
+				auto fit = MeshAnalysis::BestFitTransform(from, to, &weights, false);
+				for (auto i : group)
+					output[i] = fit.Apply(output[i]);
+				return;
+			}
+	Vector3 a, b, direction;
+	float total = 0;
+	for (size_t i = 0; i < from.size(); ++i) {
+		a += from[i] * weights[i];
+		b += to[i] * weights[i];
+		total += weights[i];
+	}
+	a /= total;
+	b /= total;
+	for (size_t i = 0; i < from.size(); ++i)
+		direction += (to[i] - b) * ((from[i] - a).dot(axis) * weights[i]);
+	bool rotate = line && Unit(direction) && axis.dot(direction) > -1 + 1e-6f;
+	for (auto i : group) {
+		auto d = output[i] - a;
+		if (rotate)
+			RotateTo(d, axis, direction);
+		output[i] = b + d;
+	}
+}
+} // namespace
+
+Status ProjectionSurface::ProjectGroups(const Surface& source,
+										const VertexGroups& groups,
+										const std::vector<float>& mask,
+										const Points& goals,
+										const std::vector<float>& weights,
+										const PathOptions& o,
+										Points& result) const {
+	if (!tree)
+		return {Error::MissingSurface};
+	if (!ValidateProjection(o) || o.direction != Direction::Nearest || o.ray.side != AABBTree::RaySide::TwoSided || o.ray.minDistance)
+		return {Error::Configuration};
+	const auto& p = source.vertices;
+	if (goals.size() != p.size() || weights.size() != p.size() || (!mask.empty() && mask.size() != p.size()))
+		return {Error::Count};
+	for (size_t i = 0; i < p.size(); ++i) {
+		if (!Valid(p[i]) || (weights[i] && !Valid(goals[i])))
+			return {Error::Nonfinite, i};
+		if (!(weights[i] >= 0 && weights[i] <= 1) || (!mask.empty() && !(mask[i] >= 0 && mask[i] <= 1)))
+			return {Error::Weight, i};
+	}
+	// The old automatic fit is still available without manual groups.
+	VertexGroups automatic;
+	if (groups.empty()) {
+		Strap strap;
+		if (!strap.FindLoops(source, mask))
+			return {Error::Topology};
+		automatic.resize(strap.loops.size());
+		for (size_t i = 0; i < p.size(); ++i)
+			automatic[strap.owner[i]].push_back(i);
+	}
+	const auto& members = groups.empty() ? automatic : groups;
+	std::vector<size_t> owner(p.size(), SIZE_MAX);
+	Points centers(members.size()), shift(members.size()), next(members.size());
+	std::vector<float> mobility(members.size(), 1), influence(members.size());
+	std::vector<std::set<size_t>> adjacent(members.size());
+	for (size_t g = 0; g < members.size(); ++g) {
+		if (members[g].size() < 2)
+			return {Error::Count, g};
+		for (auto i : members[g]) {
+			if (i >= p.size() || owner[i] != SIZE_MAX)
+				return {Error::Membership, i};
+			owner[i] = g;
+			centers[g] += p[i] / float(members[g].size());
+			influence[g] = std::max(influence[g], weights[i]);
+			if (!mask.empty())
+				mobility[g] = std::min(mobility[g], 1 - mask[i]);
+		}
+	}
+	struct Link {
+		size_t i, j;
+		float limit;
+	};
+	std::vector<Link> links;
+	for (auto f : source.faces) {
+		if (!InRange(f, p.size()))
+			return {Error::Facet};
+		auto j = f.p3;
+		auto a = owner[j];
+		for (auto i : {f.p1, f.p2, f.p3}) {
+			auto b = owner[i];
+			if (a != b && a != SIZE_MAX && b != SIZE_MAX) {
+				adjacent[a].insert(b);
+				adjacent[b].insert(a);
+				links.push_back({i, j, 1.6f * p[i].DistanceTo(p[j])});
+			}
+			a = b;
+			j = i;
+		}
+	}
+	// Unassigned vertices stay at their visible positions unless explicitly attached.
+	Points output = p;
+	for (size_t i = 0; i < p.size(); ++i)
+		if (owner[i] == SIZE_MAX && weights[i])
+			output[i] += (goals[i] - p[i]) * (weights[i] * (mask.empty() ? 1.f : 1 - mask[i]));
+
+	std::vector<bool> settled(members.size());
+	float radius = float(std::min(o.ray.maxDistance, double(std::numeric_limits<float>::max())));
+	for (int step = 0; step < 8; ++step) {
+		for (size_t g = 0; g < members.size(); ++g) {
+			if (!mobility[g] || settled[g]) {
+				next[g] = shift[g];
+				continue;
+			}
+			auto center = centers[g];
+			auto move = shift[g];
+			if (step && !adjacent[g].empty()) {
+				Vector3 average;
+				float total = 0;
+				for (auto j : adjacent[g]) {
+					float w = 1 / std::max(centers[j].DistanceTo(center), 1e-6f);
+					average += shift[j] * w;
+					total += w;
+				}
+				move += (average / total - move) * (.5f * mobility[g]);
+			}
+			// Transport a profile with the local bend, retaining its actual
+			// corners and allowing the distance between groups to change.
+			Vector3 before, after;
+			if (adjacent[g].size() == 1 || adjacent[g].size() == 2) {
+				float sign = 1;
+				for (auto j : adjacent[g]) {
+					auto a = centers[j] - center, b = a + shift[j] - shift[g];
+					if (Unit(a) && Unit(b)) {
+						before += a * sign;
+						after += b * sign;
+					}
+					sign = -1;
+				}
+			}
+			after = before + (after - before) * mobility[g];
+			bool rotate = Unit(before) && Unit(after) && before.dot(after) > 0;
+			float gap = std::numeric_limits<float>::infinity();
+			Vector3 normal;
+			for (auto i : members[g]) {
+				auto local = p[i] - center;
+				if (rotate && !RotateTo(local, before, after))
+					return {Error::Path, i};
+				output[i] = center + local;
+				if (influence[g] == 1)
+					continue;
+				Vector3 hit, n;
+				if (!Closest(output[i] + move, radius, hit, n))
+					return {Error::Miss, i};
+				float d = (output[i] + move - hit).dot(n);
+				if (d < gap) {
+					gap = d;
+					normal = n;
+				}
+			}
+			Vector3 displacement;
+			if (influence[g] < 1)
+				displacement = (move + normal * (o.offset - gap)) * mobility[g];
+			for (auto i : members[g])
+				output[i] += displacement;
+			if (influence[g]) {
+				// A single anchor translates the entire group. Multiple
+				// anchors drive one best-fit rigid motion, never a scale.
+				Points from, to;
+				std::vector<float> fitWeights;
+				for (auto i : members[g])
+					if (weights[i]) {
+						from.push_back(output[i]);
+						to.push_back(output[i] + (goals[i] - output[i]) * (weights[i] * mobility[g]));
+						fitWeights.push_back(weights[i]);
+					}
+				FitPins(members[g], output, from, to, fitWeights);
+			}
+			next[g] = {};
+			for (auto i : members[g]) {
+				if (!Valid(output[i]))
+					return {Error::Nonfinite, i};
+				next[g] += (output[i] - p[i]) / float(members[g].size());
+			}
+		}
+		// Limit extreme stretch across short connectors near pins. Only
+		// translate profiles, with fixed anchors and masks taking priority.
+		Points correction(members.size());
+		for (int pass = 0; pass < 12; ++pass) {
+			bool changed = false;
+			for (auto& link : links) {
+				auto a = owner[link.i], b = owner[link.j];
+				auto delta = output[link.j] - output[link.i] + correction[b] - correction[a];
+				float length = delta.length();
+				if (length <= link.limit + 1e-6f)
+					continue;
+				float wa = mobility[a] * (1 - influence[a]), wb = mobility[b] * (1 - influence[b]);
+				if (wa + wb == 0)
+					continue;
+				auto excess = delta * ((length - link.limit) / length);
+				correction[a] += excess * (wa / (wa + wb));
+				correction[b] -= excess * (wb / (wa + wb));
+				changed = true;
+			}
+			if (!changed)
+				break;
+		}
+		for (size_t g = 0; g < members.size(); ++g) {
+			next[g] += correction[g];
+			if (!Valid(next[g]))
+				return {Error::Nonfinite, g};
+			if (adjacent[g].empty() && next[g].DistanceTo(shift[g]) < 1e-6f)
+				settled[g] = true;
+			for (auto i : members[g])
+				output[i] += correction[g];
+		}
+		shift.swap(next);
 	}
 	result.swap(output);
 	return {};

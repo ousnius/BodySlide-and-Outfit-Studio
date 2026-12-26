@@ -7,6 +7,7 @@ See the included LICENSE file
 #include "UndoState.h"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace AdaptiveShrinkwrap {
 Surface ReadMesh(const Mesh& mesh, uint64_t key) {
@@ -48,6 +49,178 @@ static bool MeshChanges(const Mesh& mesh, const Faces& faces, const Points& sour
 			change.pointEndState[i] = p;
 		}
 	}
+	return true;
+}
+
+// Treat seam copies as one selectable point. Output groups still contain
+// the original mesh indices, including every UV and normal split.
+static constexpr float seamTolerance = 1e-6f;
+
+VertexPattern::VertexPattern(const Surface& surface) {
+	const auto& p = surface.vertices;
+	root.resize(p.size());
+	std::iota(root.begin(), root.end(), size_t(0));
+	for (const auto& seam : MeshAnalysis::CoincidentGroups(p, seamTolerance))
+		for (int i : seam)
+			root[i] = seam.front();
+	edges.resize(p.size());
+	for (auto f : surface.faces) {
+		if (f.p1 >= p.size() || f.p2 >= p.size() || f.p3 >= p.size())
+			continue;
+		size_t a = root[f.p3];
+		for (auto index : {f.p1, f.p2, f.p3}) {
+			size_t b = root[index];
+			if (a != b) {
+				edges[a].insert(b);
+				edges[b].insert(a);
+			}
+			a = b;
+		}
+	}
+}
+
+VertexGroup VertexPattern::Expand(const VertexGroup& selected) const {
+	std::vector<bool> used(root.size());
+	for (auto i : selected)
+		if (i < root.size())
+			used[root[i]] = true;
+	VertexGroup result;
+	for (size_t i = 0; i < root.size(); ++i)
+		if (used[root[i]])
+			result.push_back(i);
+	return result;
+}
+
+VertexGroup VertexPattern::Linked(const VertexGroup& selected) const {
+	std::set<size_t> seen;
+	VertexGroup result;
+	for (auto i : selected)
+		if (i < root.size() && seen.insert(root[i]).second)
+			result.push_back(root[i]);
+	for (size_t i = 0; i < result.size(); ++i)
+		for (auto j : edges[result[i]])
+			if (seen.insert(j).second)
+				result.push_back(j);
+	return result;
+}
+
+bool VertexPattern::Add(const Surface& surface, const VertexGroup& selected, bool repeat, VertexGroups& groups) const {
+	const auto& p = surface.vertices;
+	if (p.size() != root.size())
+		return false;
+	std::set<size_t> seed;
+	std::vector<bool> taken(root.size());
+	for (const auto& group : groups)
+		for (auto i : group) {
+			if (i >= root.size())
+				return false;
+			taken[root[i]] = true;
+		}
+	for (auto i : selected) {
+		if (i >= root.size() || taken[root[i]])
+			return false;
+		seed.insert(root[i]);
+	}
+	if (seed.size() < 2)
+		return false;
+
+	VertexGroups found{VertexGroup(seed.begin(), seed.end())};
+	for (auto i : seed)
+		taken[i] = true;
+	auto radius = [&](const VertexGroup& group) {
+		Vector3 center;
+		for (auto i : group)
+			center += p[i] / float(group.size());
+		float r = 0;
+		for (auto i : group)
+			r = std::max(r, p[i].DistanceTo(center));
+		return r;
+	};
+	float size = radius(found.front());
+	auto accept = [&](VertexGroup& group) {
+		if (group.size() != seed.size())
+			return;
+		float extent = radius(group);
+		if (extent < size * .5f || extent > size * 2)
+			return;
+		for (auto i : group)
+			taken[i] = true;
+		found.push_back(std::move(group));
+	};
+	bool whole = repeat && Linked(found.front()).size() == seed.size();
+	if (whole) {
+		if (Linked({*seed.begin()}).size() != seed.size())
+			return false;
+		// A whole ornament repeats on disconnected pieces, not along edges.
+		int count = 0;
+		auto parts = MeshAnalysis::ConnectedParts(p, surface.faces, seamTolerance, nullptr, &count);
+		VertexGroups pieces(count);
+		std::vector<bool> skip(count);
+		for (size_t i = 0; i < p.size(); ++i) {
+			if (taken[root[i]])
+				skip[parts[i]] = true;
+			if (i == root[i])
+				pieces[parts[i]].push_back(i);
+		}
+		for (int i = 0; i < count; ++i)
+			if (!skip[i] && pieces[i].size() == seed.size())
+				found.push_back(std::move(pieces[i]));
+	}
+	else if (repeat) {
+		// Each connected piece of the one-edge frontier is a possible next
+		// row. Walk both ways and stop at gaps and changes in vertex count.
+		for (size_t k = 0; k < found.size(); ++k) {
+			std::set<size_t> frontier;
+			for (auto i : found[k])
+				for (auto j : edges[i])
+					if (!taken[j])
+						frontier.insert(j);
+			while (!frontier.empty()) {
+				VertexGroup row{*frontier.begin()};
+				frontier.erase(frontier.begin());
+				for (size_t i = 0; i < row.size(); ++i)
+					for (auto j : edges[row[i]])
+						if (frontier.erase(j))
+							row.push_back(j);
+				accept(row);
+			}
+		}
+	}
+	// Short end caps and connectors can have a different topology. Keep
+	// them as separate, removable groups rather than tearing them away.
+	if (repeat && !whole && found.size() > 1) {
+		std::vector<bool> visited = taken;
+		size_t rows = found.size();
+		for (size_t k = 0; k < rows; ++k) {
+			VertexGroups caps;
+			for (auto i : found[k])
+				for (auto j : edges[i]) {
+					if (visited[j])
+						continue;
+					VertexGroup part{j};
+					visited[j] = true;
+					for (size_t n = 0; n < part.size(); ++n)
+						for (auto v : edges[part[n]])
+							if (!visited[v]) {
+								visited[v] = true;
+								part.push_back(v);
+							}
+					if (part.size() >= 2 && part.size() <= 4 * seed.size() && part.size() < rows * seed.size())
+						caps.push_back(std::move(part));
+				}
+			for (auto& part : caps)
+				found.push_back(std::move(part));
+		}
+	}
+	std::vector<size_t> owner(root.size(), SIZE_MAX);
+	for (size_t i = 0; i < found.size(); ++i)
+		for (auto j : found[i])
+			owner[j] = i;
+	size_t start = groups.size();
+	groups.resize(start + found.size());
+	for (size_t i = 0; i < root.size(); ++i)
+		if (owner[root[i]] != SIZE_MAX)
+			groups[start + owner[root[i]]].push_back(i);
 	return true;
 }
 
@@ -201,28 +374,9 @@ Status Session::Slice(const Faces& faces, int length, int depth, int sign, int c
 	return {};
 }
 
-Status Session::Evaluate(Preview preview, float strength, const Surface& reference, const ProjectionSurface* body, PathOptions options,
-						 const std::vector<float>& mask) {
-	if (!mask.empty() && mask.size() != cage.Rest().size())
-		return {Error::Count};
-	for (size_t i = 0; i < mask.size(); ++i)
-		if (!(mask[i] >= 0 && mask[i] <= 1))
-			return {Error::Weight, i};
-	// Mask the complete displacement, even when attachments or the path move
-	// a vertex independently of the cage. Always start from the captured rest pose.
-	auto publish = [&]() -> Status {
-		if (!mask.empty())
-			return Blend(result, cage.Rest(), mask);
-		return {};
-	};
-	if (auto status = cage.Evaluate(guide, strength); !status)
-		return status;
-	if (preview == Preview::Cage) {
-		result.swap(guide);
-		return publish();
-	}
-	weights.assign(guide.size(), 0);
-	goals.resize(guide.size());
+Status Session::AttachmentGoals(size_t count, const Surface& reference) {
+	weights.assign(count, 0);
+	goals.resize(count);
 	for (auto& region : regions) {
 		if (region.weight == 0)
 			continue;
@@ -246,6 +400,50 @@ Status Session::Evaluate(Preview preview, float strength, const Surface& referen
 			goals[i] = samples[k];
 		}
 	}
+	return {};
+}
+
+Status ProjectionBatch::ProjectGroups(const ProjectionSurface& body, const PathOptions& options, const VertexGroups& groups, Session& session, const Surface& reference, bool attach) {
+	if (targets.size() != 1)
+		return {Error::Count};
+	const auto& t = targets.front();
+	if (attach) {
+		if (auto status = session.AttachmentGoals(t.source.vertices.size(), reference); !status)
+			return status;
+	}
+	else {
+		session.weights.assign(t.source.vertices.size(), 0);
+		session.goals.resize(t.source.vertices.size());
+	}
+	std::vector<Points> next(1);
+	if (auto status = body.ProjectGroups(t.source, groups, t.mask, session.goals, session.weights, options, next.front()); !status)
+		return status;
+	results.swap(next);
+	return {};
+}
+
+Status Session::Evaluate(Preview preview, float strength, const Surface& reference, const ProjectionSurface* body, PathOptions options,
+						 const std::vector<float>& mask) {
+	if (!mask.empty() && mask.size() != cage.Rest().size())
+		return {Error::Count};
+	for (size_t i = 0; i < mask.size(); ++i)
+		if (!(mask[i] >= 0 && mask[i] <= 1))
+			return {Error::Weight, i};
+	// Mask the complete displacement, even when attachments or the path move
+	// a vertex independently of the cage. Always start from the captured rest pose.
+	auto publish = [&]() -> Status {
+		if (!mask.empty())
+			return Blend(result, cage.Rest(), mask);
+		return {};
+	};
+	if (auto status = cage.Evaluate(guide, strength); !status)
+		return status;
+	if (preview == Preview::Cage) {
+		result.swap(guide);
+		return publish();
+	}
+	if (auto status = AttachmentGoals(guide.size(), reference); !status)
+		return status;
 	if (preview == Preview::Sections) {
 		options.cageRotation = grid.rotation;
 		if (auto status = path.Evaluate(guide, goals, weights, body, normals, options, result, report); !status)

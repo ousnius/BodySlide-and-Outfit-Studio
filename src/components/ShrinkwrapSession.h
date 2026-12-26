@@ -4,6 +4,7 @@ See the included LICENSE file
 */
 #pragma once
 #include "SectionPath.h"
+#include <set>
 #include <string>
 
 class Mesh;
@@ -12,6 +13,21 @@ struct UndoStateShape;
 namespace AdaptiveShrinkwrap {
 Surface ReadMesh(const Mesh& mesh, uint64_t key);
 Surface ReadReference(const Mesh& mesh, uint64_t key);
+
+// Vertex selection from the garment, independent of lattice controls.
+class VertexPattern {
+	std::vector<size_t> root;
+	std::vector<std::set<size_t>> edges;
+
+public:
+	explicit VertexPattern(const Surface& surface);
+	bool Primary(size_t i) const { return root[i] == i; }
+	VertexGroup Expand(const VertexGroup& selected) const;
+	VertexGroup Linked(const VertexGroup& selected) const;
+	bool Add(const Surface& surface, const VertexGroup& selected, bool repeat, VertexGroups& groups) const;
+};
+
+class Session;
 
 // Snapshots of the visible meshes, including any live slider edits.
 // A failed evaluation never publishes a partial set of previews.
@@ -29,6 +45,7 @@ public:
 	bool Add(const Mesh& mesh);
 	size_t Size() const { return targets.size(); }
 	Status Project(const ProjectionSurface& body, const PathOptions& options, float influence = 1, bool preserveShape = false);
+	Status ProjectGroups(const ProjectionSurface& body, const PathOptions& options, const VertexGroups& groups, Session& session, const Surface& reference, bool attach);
 	const std::vector<float>& Mask(size_t i) const { return targets[i].mask; }
 	const Surface& Source(size_t i) const { return targets[i].source; }
 	const Points& Result(size_t i) const { return results[i]; }
@@ -47,6 +64,8 @@ struct Region {
 
 // A single target in viewport model space. Reference keys are valid for one dialog.
 class Session {
+	friend class ProjectionBatch;
+	Status AttachmentGoals(size_t count, const Surface& reference);
 	SectionPath path;
 	Points normals, guide, goals, samples;
 	std::vector<float> weights;

@@ -703,4 +703,131 @@ TEST_CASE("Coincident cage picks identify different layers and bind only influen
 		CHECK((result[i] != vertices[i]) == std::binary_search(affected.begin(), affected.end(), i));
 }
 
+TEST_CASE("Preserve Shape repeats an open triangular tube across a split seam", "[shrinkwrap]") {
+	Surface tube;
+	auto& p = tube.vertices;
+	for (int row = 0; row < 5; ++row) {
+		float x = (row - 2) * .25f;
+		p.insert(p.end(), {{x, -.1f, 0}, {x, .1f, 0}, {x, 0, .15f}});
+		if (!row)
+			continue;
+		for (int k = 0; k < 3; ++k) {
+			int i = row * 3 + k, j = row * 3 + (k + 1) % 3;
+			tube.faces.emplace_back(i - 3, j - 3, i);
+			tube.faces.emplace_back(i, j - 3, j);
+		}
+	}
+	p.push_back(p[6]);
+	tube.faces[12].p1 = 15;
+	VertexPattern pattern(tube);
+	VertexGroups groups;
+	REQUIRE(pattern.Add(tube, {15, 7, 8}, true, groups));
+	REQUIRE(groups.size() == 5);
+	REQUIRE(groups.front() == VertexGroup{6, 7, 8, 15});
+	CHECK_FALSE(pattern.Add(tube, {6, 7}, false, groups));
+	CHECK(groups.size() == 5);
+
+	ProjectionSurface body;
+	REQUIRE(body.Reset(plane));
+	PathOptions o;
+	o.direction = Direction::Nearest;
+	o.ray.maxDistance = 10;
+	o.offset = .05f;
+	Points goals = p, result;
+	std::vector<float> weights(p.size()), mask(p.size());
+	REQUIRE(body.ProjectGroups(tube, groups, mask, goals, weights, o, result));
+	CHECK(std::abs(result[0].z + .95f) < 1e-5f);
+	CHECK(std::abs(result[2].z + .80f) < 1e-5f);
+	mask[0] = 1;
+	weights[6] = 1;
+	goals[6].z = -.5f;
+	REQUIRE(body.ProjectGroups(tube, groups, mask, goals, weights, o, result));
+	CHECK(result[6].DistanceTo(goals[6]) < 1e-5f);
+	CHECK(result[6] == result[15]);
+	for (int i = 0; i < 3; ++i)
+		CHECK(result[i] == p[i]);
+	for (auto& group : groups)
+		for (auto i : group)
+			for (auto j : group)
+				CHECK(std::abs(result[i].DistanceTo(result[j]) - p[i].DistanceTo(p[j])) < 1e-5f);
+	for (int i = 0; i < 12; ++i)
+		CHECK(result[i].DistanceTo(result[i + 3]) < .45f);
+	// Two pins rotate an edge in its plane without flipping the third corner.
+	goals[6] = {.1f, 0, -.5f};
+	goals[7] = {-.1f, 0, -.5f};
+	weights[7] = 1;
+	REQUIRE(body.ProjectGroups(tube, {groups.front()}, mask, goals, weights, o, result));
+	CHECK(result[6].DistanceTo(goals[6]) < 1e-5f);
+	CHECK(result[7].DistanceTo(goals[7]) < 1e-5f);
+	CHECK(std::abs(result[8].z + .35f) < 1e-5f);
+	auto previous = result;
+	groups.push_back(groups.front());
+	CHECK_FALSE(body.ProjectGroups(tube, groups, mask, goals, weights, o, result));
+	CHECK(previous == result);
+}
+
+TEST_CASE("Linked ornaments repeat once per piece and leave unmatched geometry alone", "[shrinkwrap]") {
+	Surface s{1,
+			  {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {2, 0, 0}, {3, 0, 0}, {2, 1, 0}, {0, 0, 1e-7f}, {-2, 0, 0}},
+			  {{0, 1, 2}, {3, 4, 5}}};
+	VertexPattern pattern(s);
+	VertexGroups groups;
+	auto linked = pattern.Linked({6});
+	CHECK(linked.size() == 3);
+	CHECK(pattern.Expand(linked) == VertexGroup{0, 1, 2, 6});
+	REQUIRE(pattern.Add(s, linked, true, groups));
+	CHECK(groups == VertexGroups{{0, 1, 2, 6}, {3, 4, 5}});
+	ProjectionSurface body;
+	REQUIRE(body.Reset(plane));
+	PathOptions o;
+	o.direction = Direction::Nearest;
+	o.ray.maxDistance = 10;
+	Points result;
+	REQUIRE(body.ProjectGroups(s, groups, {}, s.vertices, std::vector<float>(8), o, result));
+	CHECK(result[7] == s.vertices[7]);
+	CHECK(result[0].z == -1);
+	CHECK(result[3].z == -1);
+}
+
+TEST_CASE("A grouped preview can follow an attachment without a lattice", "[shrinkwrap]") {
+	Mesh mesh;
+	mesh.nVerts = int(band.size());
+	mesh.nTris = int(faces.size());
+	mesh.verts = std::make_unique<Vector3[]>(band.size());
+	mesh.tris = std::make_unique<nifly::Triangle[]>(faces.size());
+	std::copy(band.begin(), band.end(), mesh.verts.get());
+	std::copy(faces.begin(), faces.end(), mesh.tris.get());
+	ProjectionBatch batch;
+	REQUIRE(batch.Add(mesh));
+	VertexGroups groups;
+	VertexPattern pattern(batch.Source(0));
+	REQUIRE(pattern.Add(batch.Source(0), {2, 3}, false, groups));
+	Session session;
+	auto& pin = session.regions.emplace_back();
+	pin.indices = {2, 3};
+	REQUIRE(pin.binding.BindClosest(plane, {band[2], band[3]}, 10));
+	auto reference = plane;
+	for (auto& v : reference.vertices)
+		v.z -= .4f;
+	ProjectionSurface body;
+	REQUIRE(body.Reset(plane));
+	PathOptions o;
+	o.direction = Direction::Nearest;
+	o.ray.maxDistance = 10;
+	REQUIRE(batch.ProjectGroups(body, o, groups, session, reference, true));
+	auto preview = batch.Result(0);
+	CHECK(session.cage.Rest().empty());
+	CHECK(preview[0] == band[0]);
+	CHECK(std::abs(preview[2].z + .4f) < 1e-5f);
+	CHECK(std::abs(preview[3].z + .4f) < 1e-5f);
+	CHECK(ReadMesh(mesh, 1).vertices == band);
+	reference.key++;
+	CHECK_FALSE(batch.ProjectGroups(body, o, groups, session, reference, true));
+	CHECK(batch.Result(0) == preview);
+	REQUIRE(batch.ProjectGroups(body, o, groups, session, reference, false));
+	CHECK(batch.Result(0)[2].z == -1);
+	REQUIRE(batch.Project(body, o));
+	CHECK(batch.Result(0)[0].z == -1);
+}
+
 } // namespace

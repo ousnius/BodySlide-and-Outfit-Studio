@@ -53,7 +53,7 @@ class AttachmentPose {
 	}
 
 public:
-	bool Bind(Session& session,
+	bool Bind(const Points& source,
 			  Region& region,
 			  float distance,
 			  const Surface& reference,
@@ -63,24 +63,24 @@ public:
 			  const UndoStateProject& edit) {
 		// Snap uses the current nearest point. Follow and Rigid transfer
 		// movement from the pose before the slider to the visible pose.
-		if (edit.sliderName.empty() || region.mode == Mode::Snap)
-			return bool(session.Bind(region, reference, distance));
-		if (rest.vertices.empty()) {
+		bool live = edit.sliderName.empty() || region.mode == Mode::Snap;
+		if (!live && rest.vertices.empty()) {
 			rest = reference;
-			original = session.cage.Rest();
+			original = source;
 			if (!UnapplySlider(project, referenceMesh, edit, rest.vertices))
 				return false;
 			// A stationary reference pins the existing edit in place.
 			if (rest.vertices != reference.vertices && !UnapplySlider(project, sourceMesh, edit, original))
 				return false;
 		}
+		const auto& points = live ? source : original;
 		Points samples;
 		for (auto i : region.indices) {
-			if (i >= original.size())
+			if (i >= points.size())
 				return false;
-			samples.push_back(original[i]);
+			samples.push_back(points[i]);
 		}
-		return bool(region.binding.BindClosest(rest, samples, distance));
+		return bool(region.binding.BindClosest(live ? reference : rest, samples, distance));
 	}
 };
 
