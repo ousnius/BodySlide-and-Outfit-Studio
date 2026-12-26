@@ -55,6 +55,8 @@ public:
 	// One ordered sample per target. For directional hits pass facet and bary from NearestRayHit.
 	Status Bind(const Surface& surface, const Points& target, const std::vector<MeshAnalysis::SurfacePoint>& hits);
 	Status BindClosest(const Surface& surface, const Points& target, float radius);
+	// Retain selected samples in bind order, without another surface search.
+	Status KeepSamples(const std::vector<bool>& keep);
 	Status Follow(const Surface& current, Points& result, Mode mode = Mode::Follow);
 	// Fit samples once, then apply the common transform to any rest region.
 	Status Rigid(const Surface& current, MeshAnalysis::SimilarityTransform& transform);

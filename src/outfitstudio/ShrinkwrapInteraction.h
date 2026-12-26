@@ -49,6 +49,45 @@ inline VertexGroup RemainingGroups(const VertexGroups& groups, const std::vector
 	return result;
 }
 
+inline bool GroupAttached(const VertexGroup& members, const VertexGroup& indices) {
+	return std::any_of(members.begin(), members.end(), [&](auto i) { return std::binary_search(indices.begin(), indices.end(), i); });
+}
+
+// Remove split seam copies together. Check a reduced rigid fit before
+// replacing the attachment so a failed edit leaves the preview usable.
+inline bool DetachFromRegion(std::vector<Region>& regions, size_t index, const VertexGroup& members) {
+	if (index >= regions.size())
+		return false;
+	const auto& indices = regions[index].indices;
+	std::vector<bool> keep(indices.size(), true);
+	for (auto i : members) {
+		auto it = std::lower_bound(indices.begin(), indices.end(), i);
+		if (it != indices.end() && *it == i)
+			keep[it - indices.begin()] = false;
+	}
+	if (std::all_of(keep.begin(), keep.end(), [](bool b) { return b; }))
+		return false;
+	if (std::none_of(keep.begin(), keep.end(), [](bool b) { return b; })) {
+		regions.erase(regions.begin() + index);
+		return true;
+	}
+
+	Region next = regions[index];
+	if (!next.binding.KeepSamples(keep))
+		return false;
+	if (next.rigid) {
+		MeshAnalysis::SimilarityTransform fit;
+		if (!next.surface || !next.binding.Rigid(*next.surface, fit))
+			return false;
+	}
+	next.indices.clear();
+	for (size_t i = 0; i < indices.size(); ++i)
+		if (keep[i])
+			next.indices.push_back(indices[i]);
+	regions[index] = std::move(next);
+	return true;
+}
+
 // Share the same bind pose across regions in a single rebind operation.
 class AttachmentPose {
 	Surface rest;

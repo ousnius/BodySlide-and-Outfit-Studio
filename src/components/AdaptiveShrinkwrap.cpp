@@ -173,6 +173,33 @@ Status Attachments::BindClosest(const Surface& s, const Points& target, float ra
 	return BindValidated(s, target, MeshAnalysis::ClosestSurfacePoints(s.vertices, s.faces, target, radius));
 }
 
+Status Attachments::KeepSamples(const std::vector<bool>& keep) {
+	if (keep.size() != bindings.size() || std::none_of(keep.begin(), keep.end(), [](bool b) { return b; }))
+		return {Error::Count};
+
+	// Drop unused frames too. A removed triangle must no longer affect Follow.
+	std::vector<size_t> remap(frames.size(), SIZE_MAX);
+	std::vector<Frame> active;
+	size_t count = 0;
+	for (size_t i = 0; i < keep.size(); ++i) {
+		if (!keep[i])
+			continue;
+		auto binding = bindings[i];
+		auto& frame = remap[binding.frame];
+		if (frame == SIZE_MAX) {
+			frame = active.size();
+			active.push_back(frames[binding.frame]);
+		}
+		binding.frame = frame;
+		bindings[count] = binding;
+		samples[count++] = samples[i];
+	}
+	samples.resize(count);
+	bindings.resize(count);
+	frames.swap(active);
+	return {};
+}
+
 Status Attachments::Reconstruct(const Surface& s, Mode mode) {
 	if (bindings.empty())
 		return {Error::Unbound};

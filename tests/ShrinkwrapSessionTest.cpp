@@ -891,6 +891,39 @@ TEST_CASE("An ornament between opposing slopes clears both sides without changin
 	CHECK(std::abs(fitted[0].DistanceTo(fitted[1]) - .2f) < 1e-6f);
 }
 
+TEST_CASE("Detach removes one profile and leaves the other bindings alone", "[shrinkwrap]") {
+	std::vector<Region> regions(2);
+	regions[0].indices = {0, 1};
+	regions[0].reference = "Heart";
+	regions[1].indices = {2, 3, 4, 5};
+	regions[1].reference = "Body";
+	regions[1].weight = .75f;
+	VertexGroups groups{{0, 1}, {3, 2}, {4, 5}};
+	CHECK_FALSE(DetachFromRegion(regions, 0, groups[1]));
+	CHECK_FALSE(DetachFromRegion(regions, 1, groups[1]));
+	regions[1].surface = std::make_shared<Surface>(plane);
+	REQUIRE(regions[1].binding.BindClosest(plane, {band[2], band[3], band[4], band[5]}, 10));
+	regions[1].rigid = true;
+	CHECK_FALSE(DetachFromRegion(regions, 1, groups[1]));
+	CHECK(regions[1].indices == VertexGroup{2, 3, 4, 5});
+	regions[1].rigid = false;
+	REQUIRE(DetachFromRegion(regions, 1, groups[1]));
+	REQUIRE(regions.size() == 2);
+	CHECK(regions[1].indices == VertexGroup{4, 5});
+	CHECK(regions[1].reference == "Body");
+	CHECK(regions[1].weight == .75f);
+	CHECK(regions[1].binding.Rest() == Points{band[4], band[5]});
+	Points result;
+	REQUIRE(regions[1].binding.Follow(plane, result));
+	CHECK(result == Points{band[4], band[5]});
+	CHECK(RemainingGroups(groups, regions, band.size()) == groups[1]);
+	CHECK(regions[0].indices == groups[0]);
+	REQUIRE(DetachFromRegion(regions, 0, groups[0]));
+	REQUIRE(regions.size() == 1);
+	CHECK(regions.front().reference == "Body");
+	CHECK(regions.front().indices == VertexGroup{4, 5});
+}
+
 TEST_CASE("Remaining groups exclude partially pinned profiles", "[shrinkwrap]") {
 	VertexGroups groups{{0, 1, 2}, {3, 4}, {5, 6}};
 	std::vector<Region> regions(2);
