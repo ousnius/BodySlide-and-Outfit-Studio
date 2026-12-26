@@ -4,6 +4,7 @@ See the included LICENSE file
 */
 #pragma once
 #include "SectionPath.h"
+#include <memory>
 #include <set>
 #include <string>
 
@@ -54,12 +55,32 @@ public:
 
 enum class Preview { Cage, Attached, Sections };
 
-struct Region {
+struct RegionSettings {
 	std::vector<size_t> indices;
-	Attachments binding;
+	std::string reference;
+	float distance = 10;
 	float weight = 1;
 	Mode mode = Mode::Follow;
 	bool rigid = false;
+};
+
+struct Region : RegionSettings {
+	Attachments binding;
+	// Dialog snapshots are shared by regions on the same mesh. Standalone
+	// sessions can still supply a dynamic surface to Evaluate.
+	std::shared_ptr<const Surface> surface;
+};
+
+struct ShrinkwrapPreset {
+	static constexpr size_t MaxFileSize = 4 * 1024 * 1024;
+	std::string surface;
+	float distance = 10, offset = 0;
+	bool useAttachments = true;
+	VertexGroups groups;
+	std::vector<RegionSettings> attachments;
+
+	std::string Encode(const std::string& target, const Surface& mesh) const;
+	static std::optional<ShrinkwrapPreset> Decode(const std::string& data, const std::string& target, const Surface& mesh);
 };
 
 // A single target in viewport model space. Reference keys are valid for one dialog.

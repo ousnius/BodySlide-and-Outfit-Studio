@@ -2658,6 +2658,69 @@ TEST_CASE("Shrinkwrap attachments transfer only the active slider and leave exis
 	}
 }
 
+TEST_CASE("Shrinkwrap rebinds separate slider references atomically", "[OutfitProject][shrinkwrap]") {
+	using namespace AdaptiveShrinkwrap;
+	ProjectFixture f;
+	auto& project = f.project;
+	REQUIRE(project.ImportNIF(WriteGridNif(f.folder.path, "Trim.nif", "Trim", 8, .25f), false) == 0);
+	auto trim = project.GetWorkNif()->FindBlockByName<NiShape>("Trim");
+	REQUIRE(trim);
+	TargetDataDiffs deltas;
+	for (uint16_t i = 0; i < trim->GetNumVertices(); ++i)
+		deltas[i] = {0, 0, -2};
+	project.SetSliderFromDiff("Grow", trim, deltas);
+	project.SliderValue("Grow") = .5f;
+	f.editor.activeSlider = "Grow";
+	f.editor.bEditSlider = true;
+	UndoStateProject edit;
+	REQUIRE(SliderTarget(project, f.editor, f.skirt, edit));
+	f.host.BuildMeshes();
+	for (auto shape : {trim, f.body}) {
+		auto mesh = f.host.GetShapeMesh(shape->name.get());
+		REQUIRE(mesh);
+		Points live;
+		project.GetLiveVerts(shape, live);
+		REQUIRE(live.size() == size_t(mesh->nVerts));
+		for (size_t i = 0; i < live.size(); ++i)
+			mesh->verts[i] = Mesh::TransformPosNifToMesh(live[i]);
+	}
+	auto lookup = [&](const std::string& name) {
+		return std::make_pair(f.host.GetShapeMesh(name), name == "Trim" ? 2 : 3);
+	};
+	auto source = f.host.GetShapeMesh("Skirt");
+	REQUIRE(source);
+	auto points = ReadMesh(*source, 1).vertices;
+	Session s;
+	REQUIRE(s.Place({}, points));
+	RegionSettings a, b, c;
+	a.reference = "Trim";
+	a.indices = {0, 1};
+	b.reference = "Body";
+	b.indices = {2, 3};
+	c.reference = "Trim";
+	c.indices = {4, 5};
+	auto bind = [&](std::vector<RegionSettings> items) {
+		return BindAttachments(items, s.regions, points, project, *source, edit, lookup);
+	};
+	REQUIRE(bind({a, b, c}));
+	CHECK(s.regions[0].surface == s.regions[2].surface);
+	CHECK(s.regions[0].surface != s.regions[1].surface);
+	REQUIRE(s.Evaluate(Preview::Attached, 0, {}, nullptr, {}));
+	auto expected = s.Result();
+	for (size_t i = 0; i < points.size(); ++i) {
+		auto dz = i >= 6 ? 0.f : i == 2 || i == 3 ? .5f : -1.f;
+		auto delta = source->xformMeshToModel.ApplyTransformToDiff(Mesh::TransformDiffNifToMesh({0, 0, dz}));
+		CHECK(expected[i].DistanceTo(points[i] + delta) < 1e-5f);
+	}
+	REQUIRE(bind({b, c, a}));
+	REQUIRE(s.Evaluate(Preview::Attached, 0, {}, nullptr, {}));
+	CHECK(s.Result() == expected);
+	b.reference = "Missing";
+	CHECK_FALSE(bind({a, b, c}));
+	REQUIRE(s.Evaluate(Preview::Attached, 0, {}, nullptr, {}));
+	CHECK(s.Result() == expected);
+}
+
 TEST_CASE("Shrinkwrap applies only the active slider at its displayed scale", "[OutfitProject][shrinkwrap]") {
 	using namespace AdaptiveShrinkwrap;
 	ProjectFixture f;

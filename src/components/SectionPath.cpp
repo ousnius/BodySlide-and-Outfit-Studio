@@ -550,7 +550,8 @@ Status ProjectionSurface::ProjectGroups(const Surface& source,
 
 	std::vector<bool> settled(members.size());
 	float radius = float(std::min(o.ray.maxDistance, double(std::numeric_limits<float>::max())));
-	for (int step = 0; step < 8; ++step) {
+	constexpr int steps = 8;
+	for (int step = 0; step < steps; ++step) {
 		for (size_t g = 0; g < members.size(); ++g) {
 			if (!mobility[g] || settled[g]) {
 				next[g] = shift[g];
@@ -584,27 +585,45 @@ Status ProjectionSurface::ProjectGroups(const Surface& source,
 			}
 			after = before + (after - before) * mobility[g];
 			bool rotate = Unit(before) && Unit(after) && before.dot(after) > 0;
-			float gap = std::numeric_limits<float>::infinity();
-			Vector3 normal;
 			for (auto i : members[g]) {
 				auto local = p[i] - center;
 				if (rotate && !RotateTo(local, before, after))
 					return {Error::Path, i};
 				output[i] = center + local;
-				if (influence[g] == 1)
-					continue;
-				Vector3 hit, n;
-				if (!Closest(output[i] + move, radius, hit, n))
-					return {Error::Miss, i};
-				float d = (output[i] + move - hit).dot(n);
-				if (d < gap) {
-					gap = d;
-					normal = n;
-				}
 			}
+			// A rigid ornament in a crease can alternate between two opposing
+			// surfaces. Refine only unresolved penetrations on the last pass.
+			bool refine = step == steps - 1 && adjacent[g].empty() && mobility[g] == 1 && !influence[g] && o.offset >= 0;
 			Vector3 displacement;
-			if (influence[g] < 1)
-				displacement = (move + normal * (o.offset - gap)) * mobility[g];
+			float bestGap = -std::numeric_limits<float>::infinity();
+			for (int pass = 0; influence[g] < 1 && pass < 24; ++pass) {
+				float gap = std::numeric_limits<float>::infinity();
+				Vector3 normal;
+				for (auto i : members[g]) {
+					Vector3 hit, n;
+					if (!Closest(output[i] + move, radius, hit, n))
+						return {Error::Miss, i};
+					float d = (output[i] + move - hit).dot(n);
+					if (d < gap) {
+						gap = d;
+						normal = n;
+					}
+				}
+				if (pass && gap >= 0) {
+					displacement = move;
+					break;
+				}
+				auto candidate = (move + normal * (o.offset - gap)) * mobility[g];
+				if (!refine || gap >= 0) {
+					displacement = candidate;
+					break;
+				}
+				if (gap > bestGap) {
+					bestGap = gap;
+					displacement = move;
+				}
+				move = candidate;
+			}
 			for (auto i : members[g])
 				output[i] += displacement;
 			if (influence[g]) {

@@ -830,4 +830,73 @@ TEST_CASE("A grouped preview can follow an attachment without a lattice", "[shri
 	CHECK(batch.Result(0)[0].z == -1);
 }
 
+TEST_CASE("Shrinkwrap presets restore groups and independent attachments across poses", "[shrinkwrap]") {
+	Surface mesh{1, band, faces};
+	ShrinkwrapPreset preset;
+	preset.surface = "Body";
+	preset.distance = 50;
+	preset.offset = -.125f;
+	preset.groups = {{0, 1}, {2, 3}, {4, 5}};
+	RegionSettings a, b;
+	a.indices = {0, 1};
+	a.reference = "Trim";
+	a.distance = 2;
+	a.rigid = true;
+	b.indices = {2, 3, 4, 5};
+	b.reference = "Body";
+	b.mode = Mode::Snap;
+	b.weight = .25f;
+	preset.attachments = {a, b};
+	const auto data = preset.Encode("Strap", mesh);
+	auto pose = mesh;
+	pose.vertices[1].z += .25f;
+	auto decoded = ShrinkwrapPreset::Decode(data, "Strap", pose);
+	REQUIRE(decoded);
+	CHECK(decoded->Encode("Strap", pose) == data);
+	CHECK(decoded->groups == preset.groups);
+	CHECK(decoded->attachments[0].reference == "Trim");
+	CHECK(decoded->attachments[1].reference == "Body");
+	CHECK_FALSE(ShrinkwrapPreset::Decode(data, "Other", mesh));
+	std::swap(pose.faces[0], pose.faces[1]);
+	CHECK_FALSE(ShrinkwrapPreset::Decode(data, "Strap", pose));
+	CHECK_FALSE(ShrinkwrapPreset::Decode("{", "Strap", mesh));
+	auto valid = [&] { return bool(ShrinkwrapPreset::Decode(preset.Encode("Strap", mesh), "Strap", mesh)); };
+	preset.groups.push_back({2, 4});
+	CHECK_FALSE(valid());
+	preset.groups.pop_back();
+	preset.attachments.back().indices = {1, 2};
+	CHECK_FALSE(valid());
+	preset.attachments.back().indices = {3, 6};
+	CHECK_FALSE(valid());
+	preset.attachments.back().indices = {2, 3};
+	preset.attachments.back().weight = 1.1f;
+	CHECK_FALSE(valid());
+}
+
+TEST_CASE("An ornament between opposing slopes clears both sides without changing width", "[shrinkwrap]") {
+	Surface crease{2,
+				   {{-1, -1, 4}, {0, -1, 0}, {1, -1, 4}, {-1, 1, 4}, {0, 1, 0}, {1, 1, 4}},
+				   {{0, 1, 3}, {1, 4, 3}, {1, 2, 4}, {2, 5, 4}}};
+	Surface ornament{1, {{-.1f, 0, .27f}, {.1f, 0, .27f}, {0, .1f, .28f}}, {{0, 1, 2}}};
+	ProjectionSurface body;
+	REQUIRE(body.Reset(crease));
+	PathOptions o;
+	o.direction = Direction::Nearest;
+	o.ray.maxDistance = 10;
+	o.offset = .01f;
+	Points fitted;
+	REQUIRE(body.ProjectGroups(ornament, {{0, 1, 2}}, {}, ornament.vertices, {0, 0, 0}, o, fitted));
+	for (auto v : fitted)
+		CHECK(v.z >= 4 * std::abs(v.x));
+	CHECK(std::abs(fitted[0].DistanceTo(fitted[1]) - .2f) < 1e-6f);
+}
+
+TEST_CASE("Remaining groups exclude partially pinned profiles", "[shrinkwrap]") {
+	VertexGroups groups{{0, 1, 2}, {3, 4}, {5, 6}};
+	std::vector<Region> regions(2);
+	regions[0].indices = {1};
+	regions[1].indices = {5, 6};
+	CHECK(RemainingGroups(groups, regions, 8) == VertexGroup{3, 4});
+}
+
 } // namespace

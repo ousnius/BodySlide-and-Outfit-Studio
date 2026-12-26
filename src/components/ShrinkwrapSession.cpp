@@ -8,6 +8,7 @@ See the included LICENSE file
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <nlohmann/json.hpp>
 
 namespace AdaptiveShrinkwrap {
 Surface ReadMesh(const Mesh& mesh, uint64_t key) {
@@ -374,6 +375,78 @@ Status Session::Slice(const Faces& faces, int length, int depth, int sign, int c
 	return {};
 }
 
+// Presets contain indexed regions and reference names. Recompute the
+// bindings in each slider pose, never restore old positions or deltas.
+std::string ShrinkwrapPreset::Encode(const std::string& target, const Surface& mesh) const {
+	using Json = nlohmann::json;
+	Json regions = Json::array();
+	for (const auto& r : attachments)
+		regions.push_back({{"reference", r.reference}, {"indices", r.indices}, {"distance", r.distance},
+						   {"weight", r.weight}, {"behavior", r.rigid ? "rigid" : r.mode == Mode::Snap ? "snap" : "follow"}});
+	Json data{{"version", 1}, {"target", target}, {"topology", std::to_string(MeshAnalysis::TransferTopology(mesh.vertices.size(), mesh.faces))},
+			  {"surface", surface}, {"distance", distance}, {"offset", offset}, {"useAttachments", useAttachments},
+			  {"groups", groups}, {"attachments", std::move(regions)}};
+	return data.dump();
+}
+
+std::optional<ShrinkwrapPreset> ShrinkwrapPreset::Decode(const std::string& data, const std::string& target, const Surface& mesh) {
+	using Json = nlohmann::json;
+	if (data.size() > MaxFileSize)
+		return {};
+	const auto j = Json::parse(data, nullptr, false);
+	if (!j.is_object() || !j.contains("version") || j["version"] != 1 || !j.contains("target") || j["target"] != target
+		|| !j.contains("topology") || j["topology"] != std::to_string(MeshAnalysis::TransferTopology(mesh.vertices.size(), mesh.faces)))
+		return {};
+	ShrinkwrapPreset preset;
+	auto number = [](const Json& value, float& out, float lo, float hi) {
+		if (!value.is_number())
+			return false;
+		out = value.get<float>();
+		return out >= lo && out <= hi;
+	};
+	std::vector<bool> used(mesh.vertices.size());
+	auto indices = [&](const Json& values, VertexGroup& result) {
+		if (!values.is_array() || values.empty() || values.size() > used.size())
+			return false;
+		for (auto& id : values) {
+			if (!id.is_number_unsigned() || id.get<uint64_t>() >= used.size())
+				return false;
+			auto v = id.get<size_t>();
+			if (used[v])
+				return false;
+			used[v] = true;
+			result.push_back(v);
+		}
+		return true;
+	};
+	try {
+		preset.surface = j.at("surface").get<std::string>();
+		preset.useAttachments = j.at("useAttachments").get<bool>();
+		if (preset.surface.empty() || !number(j.at("distance"), preset.distance, .0001f, 100000)
+			|| !number(j.at("offset"), preset.offset, -100000, 100000) || !j.at("groups").is_array() || !j.at("attachments").is_array())
+			return {};
+		for (auto& group : j.at("groups"))
+			if (!indices(group, preset.groups.emplace_back()) || group.size() < 2)
+				return {};
+		std::fill(used.begin(), used.end(), false);
+		for (auto& item : j.at("attachments")) {
+			auto& r = preset.attachments.emplace_back();
+			r.reference = item.at("reference").get<std::string>();
+			auto behavior = item.at("behavior").get<std::string>();
+			if (r.reference.empty() || !indices(item.at("indices"), r.indices) || !number(item.at("distance"), r.distance, .0001f, 100000)
+				|| !number(item.at("weight"), r.weight, 0, 1) || (behavior != "follow" && behavior != "rigid" && behavior != "snap"))
+				return {};
+			std::sort(r.indices.begin(), r.indices.end());
+			r.rigid = behavior == "rigid";
+			r.mode = behavior == "snap" ? Mode::Snap : Mode::Follow;
+		}
+	}
+	catch (const Json::exception&) {
+		return {};
+	}
+	return preset;
+}
+
 Status Session::AttachmentGoals(size_t count, const Surface& reference) {
 	weights.assign(count, 0);
 	goals.resize(count);
@@ -382,15 +455,16 @@ Status Session::AttachmentGoals(size_t count, const Surface& reference) {
 			continue;
 		if (region.indices.size() != region.binding.Rest().size())
 			return {Error::Count};
+		const auto& current = region.surface ? *region.surface : reference;
 		if (region.rigid) {
 			MeshAnalysis::SimilarityTransform fit;
-			if (auto status = region.binding.Rigid(reference, fit); !status)
+			if (auto status = region.binding.Rigid(current, fit); !status)
 				return status;
 			samples.clear();
 			for (auto p : region.binding.Rest())
 				samples.push_back(fit.Apply(p));
 		}
-		else if (auto status = region.binding.Follow(reference, samples, region.mode); !status)
+		else if (auto status = region.binding.Follow(current, samples, region.mode); !status)
 			return status;
 		for (size_t k = 0; k < samples.size(); ++k) {
 			size_t i = region.indices[k];

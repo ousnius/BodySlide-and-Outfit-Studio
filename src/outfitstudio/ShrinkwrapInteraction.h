@@ -12,6 +12,7 @@ See the included LICENSE file
 #include "render/GLSurface.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <tuple>
 
 namespace AdaptiveShrinkwrap {
@@ -32,6 +33,20 @@ struct SurfaceVisibility {
 inline SurfaceVisibility VisibleSurfaces(int body, int reference, bool showSurface, bool showReference) {
 	// A shared mesh has one visibility switch, even if projection is off.
 	return {body > 0 && showSurface, reference > 0 && reference != body && showReference};
+}
+
+// Even a single pin drives a whole rigid group. Leave that group out
+// when attaching the remaining profiles to a second reference.
+inline VertexGroup RemainingGroups(const VertexGroups& groups, const std::vector<Region>& regions, size_t count) {
+	std::vector<bool> assigned(count);
+	for (const auto& r : regions)
+		for (auto i : r.indices)
+			assigned[i] = true;
+	VertexGroup result;
+	for (const auto& members : groups)
+		if (std::none_of(members.begin(), members.end(), [&](auto i) { return assigned[i]; }))
+			result.insert(result.end(), members.begin(), members.end());
+	return result;
 }
 
 // Share the same bind pose across regions in a single rebind operation.
@@ -83,6 +98,42 @@ public:
 		return bool(region.binding.BindClosest(live ? reference : rest, samples, distance));
 	}
 };
+
+// Bind into temporary storage so a missing mesh or missed hit cannot
+// replace a working attachment set. Each reference has its own slider pose.
+template<class Lookup>
+bool BindAttachments(const std::vector<RegionSettings>& settings,
+					 std::vector<Region>& result,
+					 const Points& source,
+					 OutfitProject& project,
+					 const Mesh& sourceMesh,
+					 const UndoStateProject& edit,
+					 Lookup lookup) {
+	struct Reference {
+		const Mesh* mesh = nullptr;
+		std::shared_ptr<const Surface> surface;
+		AttachmentPose pose;
+	};
+	std::map<std::string, Reference> references;
+	std::vector<Region> next;
+	for (const auto& item : settings) {
+		auto& ref = references[item.reference];
+		if (!ref.mesh) {
+			auto [mesh, id] = lookup(item.reference);
+			if (!mesh || mesh == &sourceMesh || !id)
+				return false;
+			ref.mesh = mesh;
+			ref.surface = std::make_shared<Surface>(ReadReference(*mesh, id));
+		}
+		auto& region = next.emplace_back();
+		static_cast<RegionSettings&>(region) = item;
+		region.surface = ref.surface;
+		if (!ref.pose.Bind(source, region, item.distance, *ref.surface, project, *ref.mesh, sourceMesh, edit))
+			return false;
+	}
+	result.swap(next);
+	return true;
+}
 
 // Capture the same nonzero scale used by the transform brush. ApplyShapeEdits
 // converts mesh-space point pairs to rest-space deltas once, on first Apply.
