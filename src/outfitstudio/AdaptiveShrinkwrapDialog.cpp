@@ -12,8 +12,10 @@ See the included LICENSE file
 #include <cmath>
 #include <numeric>
 #include <optional>
+#include <wx/artprov.h>
 #include <wx/display.h>
 #include <wx/file.h>
+#include <wx/generic/statbmpg.h>
 #include <wx/scrolwin.h>
 #include <wx/wx.h>
 
@@ -109,6 +111,8 @@ class ShrinkwrapDialog final : public wxDialog {
 	void Guides();
 	void Segments(const std::string& name, const Points& ends, Vector3 color);
 	void NavigationEnd();
+	wxDialog* helpWindow = nullptr;
+	void ShowHelp();
 	void Key(wxKeyEvent& e);
 	wxButton *apply, *removeRegion, *rebind, *detachGroup;
 	wxButton *addSelected, *addRemaining, *addCage, *addMasked;
@@ -249,7 +253,6 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	context = std::make_unique<wxGLContext>(canvas, nullptr, &GLSurface::GetGLContextAttribs());
 	left->Add(canvas, 1, wxEXPAND);
 	canvas->SetMinSize(wxSize(1, 1));
-	canvas->SetToolTip(_("Right drag orbits, middle drag pans. Shift-wheel zooms finely."));
 	selectionLabel = new wxStaticText(this, wxID_ANY, _("Selected: 0"));
 	message = new wxStaticText(this, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
 	message->SetMinSize(wxSize(1, -1));
@@ -257,6 +260,11 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	auto buttons = new wxBoxSizer(wxHORIZONTAL);
 	auto fit = new wxButton(this, wxID_ANY, _("Frame target"));
 	buttons->Add(fit);
+	auto help = new wxBitmapButton(this, wxID_HELP, wxArtProvider::GetBitmapBundle(wxART_QUESTION, wxART_BUTTON, wxSize(16, 16)));
+	help->SetName(_("Shrinkwrap help"));
+	help->SetToolTip(_("Shrinkwrap help (F1)"));
+	help->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ShowHelp(); });
+	buttons->Add(help, 0, wxLEFT | wxEXPAND, 4);
 	buttons->Add(selectionLabel, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, 6);
 	apply = new wxButton(this, wxID_APPLY, _("Apply"));
 	apply->Disable();
@@ -320,7 +328,7 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	group = Choice(_("Vertex group"), {_("(New)")});
 	group->SetToolTip(_("Click a group in the preview to select it. Alt-click cycles overlapping groups."));
 	pickVertices = Check(_("Select vertices"), false);
-	pickVertices->SetToolTip(_("Pick or drag on the original mesh. Shift adds, Ctrl subtracts. Turn off to preview."));
+	pickVertices->SetToolTip(_("Select on the original mesh. Turn off to preview the fit."));
 	pickControls = controls = new wxBoxSizer(wxVERTICAL);
 	groupControls->Add(controls, 0, wxEXPAND);
 	auto pickRow = Row({});
@@ -338,7 +346,7 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	});
 	pickRow = Row({});
 	Button(pickRow, _("Add group"), [this] { AddGroup(false); });
-	Button(pickRow, _("Repeat"), [this] { AddGroup(true); })->SetToolTip(_("Match neighboring rows or separate pieces with the same vertex count."));
+	Button(pickRow, _("Repeat"), [this] { AddGroup(true); })->SetToolTip(_("Select one complete row or one linked piece to find matching groups."));
 	controls = groupControls;
 	auto actions = Row({});
 	removeGroup = Button(actions, _("Remove group"), [this] {
@@ -381,7 +389,7 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 		legend->Add(label, 1, wxALIGN_CENTER_VERTICAL | wxALL, 4);
 	}
 	layer = Choice(_("Layer axis"), axes);
-	layer->SetToolTip(_("Select a point, then select every point on the same plane across the highlighted cage axis."));
+	layer->SetToolTip(_("Select layer uses the last selected point and this axis."));
 	auto row = Row({});
 	Button(row, _("Select all"), [this] { SelectAll(Selection::Replace); });
 	Button(row, _("Select layer"), [this] { SelectLayer(); });
@@ -455,7 +463,7 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	detachGroup = Button(row, _("Detach group"), [this] { DetachGroup(); });
 	detachGroup->SetToolTip(_("Remove the selected vertex group from this attachment. Keep the group and its shape."));
 	rebind = Button(row, _("Rebind all"), [this] { BindRegions(BindAction::Rebind); });
-	rebind->SetToolTip(_("Recalculate each attachment on its own reference."));
+	rebind->SetToolTip(_("Recalculate each attachment on its own reference. The preview may stay the same."));
 	removeRegion = Button(row, _("Remove attachment"), [this] {
 		int i = region->GetSelection();
 		if (i > 0) {
@@ -823,20 +831,8 @@ void ShrinkwrapDialog::ConfigureMode() {
 	useMask->Show(!Direct() && !masked.empty());
 	selectionLabel->Show(CageMode() || GroupMode());
 	SetBoxTool(false);
-	if (Picking()) {
+	if (Picking() || CageMode())
 		canvas->SetFocus();
-		canvas->SetToolTip(_("Click or drag to select vertices. Shift adds, Ctrl subtracts, Alt cycles. L selects linked vertices under the cursor. Esc returns to the preview."));
-	}
-	else if (CageMode()) {
-		canvas->SetFocus();
-		canvas->SetToolTip(_("Drag to replace, Shift-drag to add, Ctrl-drag to subtract. B bypasses handles.\n"
-							 "Shift-click toggles. Alt-click or Tab cycles overlapping points. A selects all. Alt+A clears.\n"
-							 "Numpad 1/3/7 sets the view, 5 toggles perspective. Ctrl+Z undoes a cage edit. Esc cancels a drag."));
-	}
-	else if (GroupMode())
-		canvas->SetToolTip(_("Click a face to select its group. Alt-click cycles overlapping groups. W toggles wireframe."));
-	else
-		canvas->SetToolTip(_("Right drag orbits, middle drag pans. Shift-wheel zooms finely."));
 	if (target)
 		view.ClearOverlays();
 	handleType = hover = -1;
@@ -926,9 +922,63 @@ void ShrinkwrapDialog::NavigationEnd() {
 		canvas->ReleaseMouse();
 }
 
+void ShrinkwrapDialog::ShowHelp() {
+	if (!helpWindow) {
+		// Use the dialog's effective appearance, including System mode.
+		const bool dark = GetBackgroundColour().GetLuminance() < 0.5;
+		const wxString dir = wxString::FromUTF8(Config["AppDir"].c_str()) + "/res/help/";
+		wxBitmap guide(dir + (dark ? "Shrinkwrap-dark.png" : "Shrinkwrap-light.png"), wxBITMAP_TYPE_PNG);
+		if (!guide.IsOk()) {
+			wxMessageBox(_("Could not load the Shrinkwrap guide."), GetTitle(), wxOK | wxICON_ERROR, this);
+			return;
+		}
+
+		helpWindow = new wxDialog(this, wxID_ANY, _("Shrinkwrap help"), wxDefaultPosition, wxDefaultSize,
+								  wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX);
+		auto page = new wxScrolledWindow(helpWindow);
+		page->SetMinSize(wxSize(1, 1));
+		auto windowLayout = new wxBoxSizer(wxVERTICAL);
+		windowLayout->Add(page, 1, wxEXPAND);
+		helpWindow->SetSizer(windowLayout);
+		page->SetScrollRate(FromDIP(20), FromDIP(20));
+		auto image = new wxGenericStaticBitmap(page, wxID_ANY, guide);
+		image->SetScaleMode(wxStaticBitmap::Scale_AspectFit);
+		image->SetMinSize(FromDIP(wxSize(1080, 840)));
+		auto layout = new wxBoxSizer(wxVERTICAL);
+		layout->Add(image, 1, wxEXPAND);
+		page->SetSizer(layout);
+
+		helpWindow->SetClientSize(FromDIP(wxSize(1296, 1008)));
+		wxSize size = helpWindow->GetSize();
+		size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+		helpWindow->SetSize(size);
+		helpWindow->CentreOnParent();
+		helpWindow->Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent&) {
+			helpWindow->Hide();
+			canvas->SetFocus();
+		});
+		helpWindow->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& e) {
+			if (e.GetKeyCode() == WXK_ESCAPE)
+				helpWindow->Close();
+			else
+				e.Skip();
+		});
+	}
+	helpWindow->Show();
+	helpWindow->Raise();
+}
+
 void ShrinkwrapDialog::Key(wxKeyEvent& e) {
 	int key = e.GetKeyCode();
+	if (key == WXK_F1) {
+		if (!canvas->HasCapture() && !e.IsAutoRepeat())
+			ShowHelp();
+		return;
+	}
 	if (key == WXK_ESCAPE) {
+		// Holding Escape after dismissing help or a drag must not cancel the entire tool.
+		if (e.IsAutoRepeat())
+			return;
 		if (selecting)
 			EndSelection(true);
 		else if (dragging)
