@@ -239,6 +239,56 @@ inline int PickControl(const std::vector<ScreenControl>& points, int x, int y, i
 	return next ? std::get<2>(*next) : first ? std::get<2>(*first) : -1;
 }
 
+// A click in the middle of a long triangle can be far from every vertex.
+// Sum the screen-space barycentric weights of corners belonging to the
+// same group so both triangles of a strip switch rows at the same place.
+inline int PickVertexGroup(const std::vector<ScreenControl>& points, const Faces& faces, size_t count, int x, int y, int radius, int after = -1) {
+	std::vector<ScreenControl> hits(count, {SIZE_MAX, 0, 0, 2});
+	auto distance = [&](const ScreenControl& p) { return (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y); };
+	auto consider = [&](const ScreenControl& p) {
+		if (p.index >= count || distance(p) > radius * radius)
+			return;
+		auto& hit = hits[p.index];
+		if (hit.index == SIZE_MAX || distance(p) < distance(hit) || (distance(p) == distance(hit) && p.depth < hit.depth))
+			hit = p;
+	};
+	for (const auto& p : points)
+		if (p.depth >= -1 && p.depth <= 1)
+			consider(p);
+	for (const auto& face : faces) {
+		const auto& a = points[face.p1];
+		const auto& b = points[face.p2];
+		const auto& c = points[face.p3];
+		if (std::abs(a.depth) > 1 || std::abs(b.depth) > 1 || std::abs(c.depth) > 1)
+			continue;
+		float area = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+		if (std::abs(area) < 1e-6f)
+			continue;
+		float u = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / area;
+		float v = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / area;
+		float w = 1 - u - v;
+		if (u < 0 || v < 0 || w < 0)
+			continue;
+		float depth = a.depth * u + b.depth * v + c.depth * w;
+		if (a.index == b.index) {
+			u += v;
+			v = 0;
+		}
+		if (a.index == c.index) {
+			u += w;
+			w = 0;
+		}
+		else if (b.index == c.index) {
+			v += w;
+			w = 0;
+		}
+		size_t group = u >= v && u >= w ? a.index : v >= w ? b.index : c.index;
+		consider({group, float(x), float(y), depth});
+	}
+	hits.erase(std::remove_if(hits.begin(), hits.end(), [](const auto& p) { return p.index == SIZE_MAX; }), hits.end());
+	return PickControl(hits, x, y, radius, after);
+}
+
 enum class Selection { Replace, Add, Subtract, Invert };
 
 inline Selection BoxMode(bool shift, bool ctrl) {

@@ -19,6 +19,11 @@ struct Section {
 using VertexGroup = std::vector<size_t>;
 using VertexGroups = std::vector<VertexGroup>;
 
+struct FollowPoint {
+	uint64_t reference = 0;
+	Vector3 rest;
+};
+
 enum class Direction { None, Model, Lattice, SourceNormal, ReferenceNormal, Nearest };
 struct PathOptions {
 	Direction direction = Direction::None;
@@ -63,7 +68,8 @@ public:
 						 const Points& goals,
 						 const std::vector<float>& weights,
 						 const PathOptions& options,
-						 Points& result) const;
+						 Points& result,
+						 const std::vector<FollowPoint>& follow = {}) const;
 	Status Reset(Surface surface);
 };
 

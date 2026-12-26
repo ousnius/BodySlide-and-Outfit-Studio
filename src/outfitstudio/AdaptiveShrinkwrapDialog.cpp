@@ -71,7 +71,7 @@ class ShrinkwrapDialog final : public wxDialog {
 		return index == wxNOT_FOUND ? Direction::None : modes[index];
 	}
 	void CastGuide();
-	wxCheckBox *showSurface, *showReference, *useMask, *includeAttachments;
+	wxCheckBox *showSurface, *wireframe, *showReference, *useMask, *includeAttachments;
 	Session session;
 	const Faces& faces;
 	const std::vector<float> noMask;
@@ -90,7 +90,7 @@ class ShrinkwrapDialog final : public wxDialog {
 	void SetBoxTool(bool active);
 	void SavePreset();
 	void LoadPreset();
-	void PickGroup(wxPoint pos, bool cycle);
+	int GroupAt(wxPoint pos, bool cycle) const;
 	int ReferenceIndex(const std::string& name) const;
 	bool BindSet(const std::vector<RegionSettings>& settings, std::vector<Region>& result);
 	void RefreshRegions(int active);
@@ -287,6 +287,8 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	tool->GetContainingSizer()->ShowItems(meshes.size() == 1);
 	body = Choice(_("Surface"), choices, names.size() == 1 ? 1 : initial);
 	showSurface = Check(_("Show surface"), false);
+	wireframe = Check(_("Wireframe"), false);
+	wireframe->SetToolTip(_("Show the target mesh as wireframe (W)."));
 	projectionDirection = Choice(_("Direction"), {_("Nearest surface"), _("Model XYZ"), _("Source normal"), _("Reference normal")});
 	direction = Choice(_("Direction"), {_("Off"), _("Model XYZ"), _("Cage UVW"), _("Source normal"), _("Reference normal"), _("Nearest surface")});
 	direction->GetContainingSizer()->ShowItems(false);
@@ -432,10 +434,11 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	behavior->SetToolTip(_("Snap moves vertices onto the reference. Follow and Rigid transfer its active slider movement or pin the region during cage edits."));
 	influence = Number(Row(_("Influence")), 1, 0, 1, .05);
 	reach = Number(Row(_("Bind distance")), 10, .0001, 100000);
-	reach->SetToolTip(_("Used when adding or rebinding this attachment."));
+	reach->SetToolTip(_("Maximum search distance when binding. Increasing it keeps the same nearest hit."));
 	row = Row({});
 	addRegion = Button(row, _("Add"), [this] { BindRegions(BindAction::Add); });
 	rebind = Button(row, _("Rebind all"), [this] { BindRegions(BindAction::Rebind); });
+	rebind->SetToolTip(_("Recalculate each attachment on its own reference. Settings under (New) apply only to Add."));
 	removeRegion = Button(row, _("Remove"), [this] {
 		int i = region->GetSelection();
 		if (i > 0) {
@@ -518,6 +521,7 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 		if (target && !dragging && !selecting) {
 			fitted = false;
 			ZoomTarget(view, e.GetWheelRotation(), e.ShiftDown());
+			hover = -1;
 			Draw();
 		}
 	});
@@ -621,7 +625,7 @@ void ShrinkwrapDialog::SavePreset() {
 		wxMessageBox(_("Choose a projection surface first."), GetTitle(), wxOK, this);
 		return;
 	}
-	wxFileDialog file(this, _("Save Shrinkwrap preset"), "", "", _("Shrinkwrap presets (*.shrinkwrap)|*.shrinkwrap"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+	wxFileDialog file(this, _("Save Shrinkwrap preset"), "", "", _("Shrinkwrap presets (*.json)|*.json"), wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
 	if (file.ShowModal() != wxID_OK)
 		return;
 	ShrinkwrapPreset preset;
@@ -646,7 +650,7 @@ void ShrinkwrapDialog::SavePreset() {
 }
 
 void ShrinkwrapDialog::LoadPreset() {
-	wxFileDialog file(this, _("Load Shrinkwrap preset"), "", "", _("Shrinkwrap presets (*.shrinkwrap)|*.shrinkwrap"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+	wxFileDialog file(this, _("Load Shrinkwrap preset"), "", "", _("Shrinkwrap presets (*.json)|*.json"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
 	if (file.ShowModal() != wxID_OK)
 		return;
 	wxFile input(file.GetPath());
@@ -727,6 +731,7 @@ void ShrinkwrapDialog::ChooseGroup() {
 }
 
 void ShrinkwrapDialog::RefreshGroups(int active) {
+	hover = -1;
 	group->Clear();
 	group->Append(_("(New)"));
 	for (size_t i = 0; i < groups.size(); ++i) {
@@ -761,6 +766,11 @@ void ShrinkwrapDialog::DrawGroups() {
 					assigned.push_back(target->verts[i]);
 		if (hover >= 0)
 			highlight.push_back(target->verts[hover]);
+	}
+	else if (hover >= 0 && hover != group->GetSelection() - 1 && size_t(hover) < groups.size()) {
+		for (auto i : groups[hover])
+			if (pattern->Primary(i))
+				highlight.push_back(target->verts[i]);
 	}
 	for (auto i : selection)
 		active.push_back(target->verts[i]);
@@ -805,6 +815,8 @@ void ShrinkwrapDialog::ConfigureMode() {
 							 "Shift-click toggles. Alt-click or Tab cycles overlapping points. A selects all. Alt+A clears.\n"
 							 "Numpad 1/3/7 sets the view, 5 toggles perspective. Ctrl+Z undoes a cage edit. Esc cancels a drag."));
 	}
+	else if (GroupMode())
+		canvas->SetToolTip(_("Click a face to select its group. Alt-click cycles overlapping groups. W toggles wireframe."));
 	else
 		canvas->SetToolTip(_("Right drag orbits, middle drag pans. Shift-wheel zooms finely."));
 	if (target)
@@ -914,7 +926,11 @@ void ShrinkwrapDialog::Key(wxKeyEvent& e) {
 		e.Skip();
 		return;
 	}
-	if (key == WXK_NUMPAD1 || key == WXK_NUMPAD3 || key == WXK_NUMPAD7 || key == WXK_NUMPAD5) {
+	if (key == 'W' && !e.HasAnyModifiers()) {
+		wireframe->SetValue(!wireframe->IsChecked());
+		Draw();
+	}
+	else if (key == WXK_NUMPAD1 || key == WXK_NUMPAD3 || key == WXK_NUMPAD7 || key == WXK_NUMPAD5) {
 		if (key == WXK_NUMPAD5)
 			view.SetPerspective(!view.perspective);
 		else {
@@ -1032,27 +1048,20 @@ void ShrinkwrapDialog::SelectLayer() {
 			selected.push_back(i);
 	Draw();
 }
-void ShrinkwrapDialog::PickGroup(wxPoint pos, bool cycle) {
-	std::vector<ScreenControl> hits;
-	for (size_t i = 0; i < groups.size(); ++i) {
-		float best = std::numeric_limits<float>::max();
-		ScreenControl closest{};
-		for (auto v : groups[i]) {
-			float x, y, z;
-			if (!view.ProjectPointToViewport(target->verts[v], x, y, &z) || z < -1 || z > 1)
-				continue;
-			float dx = x - pos.x, dy = y - pos.y, distanceSq = dx * dx + dy * dy;
-			if (distanceSq < best || (distanceSq == best && z < closest.depth)) {
-				closest = {i, x, y, z};
-				best = distanceSq;
-			}
-		}
-		if (best < std::numeric_limits<float>::max())
-			hits.push_back(closest);
+int ShrinkwrapDialog::GroupAt(wxPoint pos, bool cycle) const {
+	if (groups.empty())
+		return -1;
+	std::vector<ScreenControl> points(target->nVerts);
+	for (int i = 0; i < target->nVerts; ++i) {
+		auto& p = points[i];
+		p.index = SIZE_MAX;
+		if (!view.ProjectPointToViewport(target->verts[i], p.x, p.y, &p.depth))
+			p.depth = 2;
 	}
-	int hit = PickControl(hits, pos.x, pos.y, FromDIP(9), cycle ? group->GetSelection() - 1 : -1);
-	group->SetSelection(hit + 1);
-	ChooseGroup();
+	for (size_t g = 0; g < groups.size(); ++g)
+		for (auto i : groups[g])
+			points[i].index = g;
+	return PickVertexGroup(points, faces, groups.size(), pos.x, pos.y, FromDIP(9), cycle ? group->GetSelection() - 1 : -1);
 }
 
 int ShrinkwrapDialog::ReferenceIndex(const std::string& name) const {
@@ -1190,7 +1199,20 @@ void ShrinkwrapDialog::BindRegions(BindAction action) {
 		pickVertices->SetValue(false);
 		return ConfigureMode();
 	}
+	Points previous;
+	if (action == BindAction::Rebind && target && !Picking())
+		previous.assign(target->verts.get(), target->verts.get() + target->nVerts);
 	PreviewResult();
+	if (action == BindAction::Rebind) {
+		auto count = session.regions.size();
+		auto status = wxString::Format(wxPLURAL("Rebound %zu attachment.", "Rebound %zu attachments.", count), count);
+		if (!message->GetLabel().empty())
+			status += " " + message->GetLabel();
+		else if (!previous.empty() && std::equal(previous.begin(), previous.end(), target->verts.get()))
+			status += " " + _("Preview unchanged.");
+		message->SetLabel(status);
+		message->SetToolTip(status);
+	}
 }
 
 void ShrinkwrapDialog::Slice(bool initial) {
@@ -1490,6 +1512,8 @@ void ShrinkwrapDialog::CastGuide() {
 void ShrinkwrapDialog::Draw() {
 	if (!target || canvas->GetClientSize().x <= 0 || canvas->GetClientSize().y <= 0 || !view.SetContext())
 		return;
+	for (auto m : previews)
+		m->rendermode = wireframe->IsChecked() ? Mesh::RenderMode::LitWire : Mesh::RenderMode::LitSolid;
 	CastGuide();
 	if (GroupMode())
 		DrawGroups();
@@ -1695,8 +1719,12 @@ void ShrinkwrapDialog::Down(wxMouseEvent& e) {
 	if (!target || dragging || selecting || navigation != wxMOUSE_BTN_NONE)
 		return;
 	canvas->SetFocus();
-	if (GroupMode() && !Picking())
-		return PickGroup(e.GetPosition(), e.AltDown() || wxGetKeyState(WXK_ALT));
+	if (GroupMode() && !Picking()) {
+		int hit = GroupAt(e.GetPosition(), e.AltDown() || wxGetKeyState(WXK_ALT));
+		hover = -1;
+		group->SetSelection(hit + 1);
+		return ChooseGroup();
+	}
 	if (!Picking() && (!CageVisible() || session.cage.Controls().empty()))
 		return;
 	const bool ctrl = e.ControlDown() || wxGetKeyState(WXK_CONTROL);
@@ -1797,7 +1825,7 @@ void ShrinkwrapDialog::Motion(wxMouseEvent& e) {
 			view.PanCamera(delta.x, delta.y);
 	}
 	else {
-		int i = Hit(pos);
+		int i = GroupMode() && !Picking() ? GroupAt(pos, false) : Hit(pos);
 		if (i == hover)
 			return;
 		hover = i;

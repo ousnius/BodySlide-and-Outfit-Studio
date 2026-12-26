@@ -471,6 +471,66 @@ void FitPins(const VertexGroup& group, Points& output, const Points& from, const
 		output[i] = b + d;
 	}
 }
+
+// Different Follow surfaces may disagree at a strap end. Keep the
+// terminal ring anchored and relax the change in displacement over the
+// adjoining rows. Work from the bind pose so re-editing a slider does
+// not accumulate the correction. The translation preserves each profile.
+void BlendFollowEnds(const VertexGroups& groups,
+					 const std::vector<std::set<size_t>>& adjacent,
+					 const std::vector<float>& mobility,
+					 const std::vector<FollowPoint>& follow,
+					 Points& output) {
+	std::vector<uint64_t> reference(groups.size());
+	Points rest(groups.size()), delta(groups.size());
+	for (size_t g = 0; g < groups.size(); ++g) {
+		auto key = follow[groups[g].front()].reference;
+		if (!key || mobility[g] != 1)
+			continue;
+		for (auto i : groups[g]) {
+			if (follow[i].reference != key) {
+				key = 0;
+				break;
+			}
+			rest[g] += follow[i].rest / float(groups[g].size());
+			delta[g] += (output[i] - follow[i].rest) / float(groups[g].size());
+		}
+		reference[g] = key;
+	}
+	std::vector<bool> active(groups.size());
+	for (size_t g = 0; g < groups.size(); ++g) {
+		if (!reference[g] || adjacent[g].size() != 1)
+			continue;
+		auto j = *adjacent[g].begin();
+		if (reference[j] && reference[g] != reference[j])
+			active[j] = true;
+	}
+	Points shift = delta;
+	for (int pass = 0; pass < 3; ++pass) {
+		auto next = shift;
+		auto expand = active;
+		for (size_t g = 0; g < groups.size(); ++g) {
+			if (!active[g] || adjacent[g].size() != 2)
+				continue;
+			auto a = *adjacent[g].begin(), b = *adjacent[g].rbegin();
+			if (!reference[a] || !reference[b] || (reference[a] != reference[g] && reference[b] != reference[g]))
+				continue;
+			float da = rest[g].DistanceTo(rest[a]), db = rest[g].DistanceTo(rest[b]);
+			if (da + db < 1e-6f)
+				continue;
+			auto average = (shift[a] * db + shift[b] * da) / (da + db);
+			next[g] = (shift[g] + average * 2) / 3;
+			for (auto j : {a, b})
+				if (reference[j] == reference[g])
+					expand[j] = true;
+		}
+		shift.swap(next);
+		active.swap(expand);
+	}
+	for (size_t g = 0; g < groups.size(); ++g)
+		for (auto i : groups[g])
+			output[i] += shift[g] - delta[g];
+}
 } // namespace
 
 Status ProjectionSurface::ProjectGroups(const Surface& source,
@@ -479,16 +539,17 @@ Status ProjectionSurface::ProjectGroups(const Surface& source,
 										const Points& goals,
 										const std::vector<float>& weights,
 										const PathOptions& o,
-										Points& result) const {
+										Points& result,
+										const std::vector<FollowPoint>& follow) const {
 	if (!tree)
 		return {Error::MissingSurface};
 	if (!ValidateProjection(o) || o.direction != Direction::Nearest || o.ray.side != AABBTree::RaySide::TwoSided || o.ray.minDistance)
 		return {Error::Configuration};
 	const auto& p = source.vertices;
-	if (goals.size() != p.size() || weights.size() != p.size() || (!mask.empty() && mask.size() != p.size()))
+	if ((!follow.empty() && follow.size() != p.size()) || goals.size() != p.size() || weights.size() != p.size() || (!mask.empty() && mask.size() != p.size()))
 		return {Error::Count};
 	for (size_t i = 0; i < p.size(); ++i) {
-		if (!Valid(p[i]) || (weights[i] && !Valid(goals[i])))
+		if (!Valid(p[i]) || (weights[i] && !Valid(goals[i])) || (!follow.empty() && follow[i].reference && !Valid(follow[i].rest)))
 			return {Error::Nonfinite, i};
 		if (!(weights[i] >= 0 && weights[i] <= 1) || (!mask.empty() && !(mask[i] >= 0 && mask[i] <= 1)))
 			return {Error::Weight, i};
@@ -678,6 +739,12 @@ Status ProjectionSurface::ProjectGroups(const Surface& source,
 				output[i] += correction[g];
 		}
 		shift.swap(next);
+	}
+	if (!follow.empty()) {
+		BlendFollowEnds(members, adjacent, mobility, follow, output);
+		for (size_t i = 0; i < output.size(); ++i)
+			if (!Valid(output[i]))
+				return {Error::Nonfinite, i};
 	}
 	result.swap(output);
 	return {};

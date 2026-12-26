@@ -899,4 +899,89 @@ TEST_CASE("Remaining groups exclude partially pinned profiles", "[shrinkwrap]") 
 	CHECK(RemainingGroups(groups, regions, 8) == VertexGroup{3, 4});
 }
 
+TEST_CASE("Repeat separates complete end rings after a change in corner count", "[shrinkwrap]") {
+	Surface tube;
+	for (float x : {0.f, 1.f, 2.f})
+		tube.vertices.insert(tube.vertices.end(), {{x, -.1f, 0}, {x, .1f, 0}, {x, 0, .15f}});
+	for (float x : {3.f, 4.f})
+		tube.vertices.insert(tube.vertices.end(), {{x, -.1f, 0}, {x, .1f, 0}, {x, .1f, .15f}, {x, -.1f, .15f}});
+	tube.faces = {{6, 7, 9}, {7, 10, 9}, {7, 8, 10}, {8, 11, 10}, {8, 6, 11}, {6, 12, 11}, {6, 9, 12}};
+	auto connect = [&](int start, int count) {
+		for (int k = 0; k < count; ++k) {
+			int i = start + k, j = start + (k + 1) % count;
+			tube.faces.emplace_back(i, j, i + count);
+			tube.faces.emplace_back(i + count, j, j + count);
+		}
+	};
+	connect(0, 3);
+	connect(3, 3);
+	connect(9, 4);
+	VertexGroups groups;
+	REQUIRE(VertexPattern(tube).Add(tube, {0, 1, 2}, true, groups));
+	REQUIRE(groups.size() == 5);
+	CHECK(groups[3] == VertexGroup{9, 10, 11, 12});
+	CHECK(groups[4] == VertexGroup{13, 14, 15, 16});
+	groups.clear();
+	REQUIRE(VertexPattern(tube).Add(tube, {9, 10, 11, 12, 13, 14, 15, 16}, false, groups));
+	CHECK(groups.size() == 1);
+}
+
+TEST_CASE("Follow blends a change of reference next to a pinned end only", "[shrinkwrap]") {
+	Surface strip;
+	VertexGroups groups;
+	std::vector<FollowPoint> follow;
+	for (size_t row = 0; row < 6; ++row) {
+		auto i = row * 2;
+		groups.push_back({i, i + 1});
+		for (float y : {-.1f, .1f}) {
+			strip.vertices.emplace_back(float(row), y, 0);
+			follow.push_back({row ? 1u : 2u, strip.vertices.back()});
+		}
+		if (row) {
+			strip.faces.emplace_back(i - 2, i - 1, i);
+			strip.faces.emplace_back(i, i - 1, i + 1);
+		}
+	}
+	ProjectionSurface body;
+	REQUIRE(body.Reset(plane));
+	PathOptions o;
+	o.direction = Direction::Nearest;
+	o.ray.maxDistance = 10;
+	Points goals = strip.vertices, result;
+	goals[0].z = goals[1].z = .5f;
+	std::vector<float> weights(goals.size(), 1), mask(goals.size());
+	auto project = [&] { return body.ProjectGroups(strip, groups, mask, goals, weights, o, result, follow); };
+	REQUIRE(project());
+	CHECK(result[0] == goals[0]);
+	for (size_t i = 2; i <= 6; i += 2) {
+		CHECK(result[i].z > result[i + 2].z);
+		CHECK(result[i].z < result[i - 2].z);
+		CHECK(std::abs(result[i].DistanceTo(result[i + 1]) - .2f) < 1e-6f);
+	}
+	CHECK(result[8] == goals[8]);
+	mask[2] = 1;
+	REQUIRE(project());
+	CHECK(result == goals);
+	mask[2] = 0;
+	follow[0].reference = follow[1].reference = 1;
+	REQUIRE(project());
+	CHECK(result == goals);
+}
+
+TEST_CASE("Group picking includes faces between distant rows and cycles overlapping straps", "[shrinkwrap]") {
+	std::vector<ScreenControl> points{{0, 0, 0, .5f}, {0, 0, 100, .5f}, {1, 100, 0, .5f}, {1, 100, 100, .5f}};
+	Faces strip{{0, 2, 1}, {1, 2, 3}};
+	CHECK(PickVertexGroup(points, strip, 2, 40, 30, 9) == 0);
+	CHECK(PickVertexGroup(points, strip, 2, 60, 70, 9) == 1);
+	CHECK(PickVertexGroup(points, strip, 2, 104, 103, 9) == 1);
+	CHECK(PickVertexGroup(points, strip, 2, 130, 103, 9) == -1);
+	points.insert(points.end(), {{2, 0, 0, -.5f}, {2, 0, 100, -.5f}, {2, 100, 0, -.5f}});
+	strip.emplace_back(4, 5, 6);
+	CHECK(PickVertexGroup(points, strip, 3, 40, 30, 9) == 2);
+	CHECK(PickVertexGroup(points, strip, 3, 40, 30, 9, 2) == 0);
+	CHECK(PickVertexGroup(points, strip, 3, 40, 30, 9, 0) == 2);
+	points[4].depth = 2;
+	CHECK(PickVertexGroup(points, strip, 3, 40, 30, 9) == 0);
+}
+
 } // namespace

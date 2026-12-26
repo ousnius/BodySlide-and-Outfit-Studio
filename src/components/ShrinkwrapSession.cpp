@@ -105,6 +105,36 @@ VertexGroup VertexPattern::Linked(const VertexGroup& selected) const {
 	return result;
 }
 
+// A change in corner count can leave several complete rings at a strap
+// end. Follow the edge front from the last accepted row. Keep an irregular
+// cap intact unless every layer is a single cycle of the same size.
+static VertexGroups EndRings(const std::vector<std::set<size_t>>& edges, const VertexGroup& last, const VertexGroup& part) {
+	std::set<size_t> remaining(part.begin(), part.end());
+	VertexGroups rings;
+	while (!remaining.empty()) {
+		std::set<size_t> row;
+		for (auto i : rings.empty() ? last : rings.back())
+			for (auto j : edges[i])
+				if (remaining.erase(j))
+					row.insert(j);
+		if (row.size() < 3 || (!rings.empty() && row.size() != rings.front().size()))
+			return {};
+		for (auto i : row)
+			if (std::count_if(edges[i].begin(), edges[i].end(), [&](auto j) { return row.count(j); }) != 2)
+				return {};
+		auto& ring = rings.emplace_back();
+		ring.push_back(*row.begin());
+		row.erase(row.begin());
+		for (size_t i = 0; i < ring.size(); ++i)
+			for (auto j : edges[ring[i]])
+				if (row.erase(j))
+					ring.push_back(j);
+		if (!row.empty())
+			return {};
+	}
+	return rings;
+}
+
 bool VertexPattern::Add(const Surface& surface, const VertexGroup& selected, bool repeat, VertexGroups& groups) const {
 	const auto& p = surface.vertices;
 	if (p.size() != root.size())
@@ -206,8 +236,14 @@ bool VertexPattern::Add(const Surface& surface, const VertexGroup& selected, boo
 								visited[v] = true;
 								part.push_back(v);
 							}
-					if (part.size() >= 2 && part.size() <= 4 * seed.size() && part.size() < rows * seed.size())
+					if (part.size() < 2 || part.size() > 4 * seed.size() || part.size() >= rows * seed.size())
+						continue;
+					auto rings = EndRings(edges, found[k], part);
+					if (rings.empty())
 						caps.push_back(std::move(part));
+					else
+						for (auto& ring : rings)
+							caps.push_back(std::move(ring));
 				}
 			for (auto& part : caps)
 				found.push_back(std::move(part));
@@ -489,8 +525,18 @@ Status ProjectionBatch::ProjectGroups(const ProjectionSurface& body, const PathO
 		session.weights.assign(t.source.vertices.size(), 0);
 		session.goals.resize(t.source.vertices.size());
 	}
+	std::vector<FollowPoint> follow;
+	if (attach && session.regions.size() > 1) {
+		follow.resize(t.source.vertices.size());
+		for (const auto& r : session.regions) {
+			if (r.rigid || r.mode != Mode::Follow || r.weight != 1 || !r.surface)
+				continue;
+			for (size_t k = 0; k < r.indices.size(); ++k)
+				follow[r.indices[k]] = {r.surface->key, r.binding.Rest()[k]};
+		}
+	}
 	std::vector<Points> next(1);
-	if (auto status = body.ProjectGroups(t.source, groups, t.mask, session.goals, session.weights, options, next.front()); !status)
+	if (auto status = body.ProjectGroups(t.source, groups, t.mask, session.goals, session.weights, options, next.front(), follow); !status)
 		return status;
 	results.swap(next);
 	return {};
