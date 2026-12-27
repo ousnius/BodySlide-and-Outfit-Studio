@@ -398,6 +398,7 @@ add_library(bsos_core STATIC
 	src/files/SFResourceHash.cpp
 	src/files/TriFile.cpp
 	src/files/wxDDSImage.cpp
+	src/components/AdaptiveShrinkwrap.cpp
 	src/components/AddOnSliders.cpp
 	src/components/Anim.cpp
 	src/components/ArchiveIndex.cpp
@@ -423,6 +424,8 @@ add_library(bsos_core STATIC
 	src/components/PoseFit.cpp
 	src/components/PoseMath.cpp
 	src/components/RefTemplates.cpp
+	src/components/SectionPath.cpp
+	src/components/ShrinkwrapSession.cpp
 	src/components/SliderCategories.cpp
 	src/components/SliderData.cpp
 	src/components/SliderGroup.cpp
@@ -557,9 +560,6 @@ add_library(bsos_mcp STATIC
 target_link_libraries(bsos_mcp PUBLIC bsos_project bsos_render bsos_physics)
 
 set(BSOS_OUTFIT_STUDIO_SOURCES
-	src/components/AdaptiveShrinkwrap.cpp
-	src/components/SectionPath.cpp
-	src/components/ShrinkwrapSession.cpp
 	src/outfitstudio/AdaptiveShrinkwrapDialog.cpp
 	src/outfitstudio/DropTargets.cpp
 	src/outfitstudio/OutfitStudioSession.cpp
@@ -654,6 +654,8 @@ if(BSOS_BUILD_TESTS)
 	# The tests link the same libraries as the applications, so Catch2 has to be built
 	# with the same MSVC runtime library (static by default, see CMAKE_MSVC_RUNTIME_LIBRARY).
 	add_executable(BSOSTests
+		tests/AABBTreeRayTest.cpp
+		tests/AdaptiveShrinkwrapTest.cpp
 		tests/AddOnSlidersTest.cpp
 		tests/AnimTest.cpp
 		tests/CameraTest.cpp
@@ -662,6 +664,7 @@ if(BSOS_BUILD_TESTS)
 		tests/AutomationJsonTest.cpp
 		tests/ArchiveTest.cpp
 		tests/BuildSelectionTest.cpp
+		tests/DeformationTest.cpp
 		tests/HkxFileTest.cpp
 		tests/MaterialFileTest.cpp
 		tests/MainThreadDispatcherTest.cpp
@@ -684,17 +687,11 @@ if(BSOS_BUILD_TESTS)
 		tests/SFMaterialFileTest.cpp
 		tests/SFMorphFileTest.cpp
 		tests/SFResourceHashTest.cpp
+		tests/ShrinkwrapSessionTest.cpp
 		tests/SliderSetTest.cpp
 		tests/StarfieldDataTest.cpp
 		tests/StarfieldSpaceTest.cpp
 		tests/StudioSessionTest.cpp
-		tests/AABBTreeRayTest.cpp
-		src/components/ShrinkwrapSession.cpp
-		tests/ShrinkwrapSessionTest.cpp
-		tests/DeformationTest.cpp
-		src/components/AdaptiveShrinkwrap.cpp
-		src/components/SectionPath.cpp
-		tests/AdaptiveShrinkwrapTest.cpp
 		tests/SurfaceFitTest.cpp
 		tests/TextureConvertTest.cpp
 	)

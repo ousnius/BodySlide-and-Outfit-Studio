@@ -979,6 +979,9 @@
     <ClInclude Include="src\outfitstudio\ShapeTreeItems.h">
       <Filter>Outfit Studio</Filter>
     </ClInclude>
+    <ClInclude Include="src\outfitstudio\ShrinkwrapInteraction.h">
+      <Filter>Outfit Studio</Filter>
+    </ClInclude>
     <ClInclude Include="src\outfitstudio\OutfitStudioProjectHost.h">
       <Filter>Outfit Studio</Filter>
     </ClInclude>

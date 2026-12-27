@@ -916,6 +916,7 @@
     <ClInclude Include="src\render\ViewState.h" />
     <ClInclude Include="src\outfitstudio\ToolID.h" />
     <ClInclude Include="src\outfitstudio\ShapeTreeItems.h" />
+    <ClInclude Include="src\outfitstudio\ShrinkwrapInteraction.h" />
     <ClInclude Include="src\outfitstudio\OutfitStudioProjectHost.h" />
     <ClInclude Include="src\outfitstudio\OutfitStudioApp.h" />
     <ClInclude Include="src\outfitstudio\GLPanel.h" />
