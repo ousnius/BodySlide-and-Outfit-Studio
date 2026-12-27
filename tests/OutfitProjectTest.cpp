@@ -2715,6 +2715,13 @@ TEST_CASE("Shrinkwrap rebinds separate slider references atomically", "[OutfitPr
 	REQUIRE(bind({b, c, a}));
 	REQUIRE(s.Evaluate(Preview::Attached, 0, {}, nullptr, {}));
 	CHECK(s.Result() == expected);
+	// A nearest hit alone is insufficient for a rigid fit. A failed change
+	// must leave the old references and their preview intact.
+	b.rigid = true;
+	CHECK_FALSE(bind({a, b, c}));
+	REQUIRE(s.Evaluate(Preview::Attached, 0, {}, nullptr, {}));
+	CHECK(s.Result() == expected);
+	b.rigid = false;
 	b.reference = "Missing";
 	CHECK_FALSE(bind({a, b, c}));
 	REQUIRE(s.Evaluate(Preview::Attached, 0, {}, nullptr, {}));

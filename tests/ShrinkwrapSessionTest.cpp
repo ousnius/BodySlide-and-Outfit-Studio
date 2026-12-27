@@ -373,6 +373,11 @@ TEST_CASE("Direct shrinkwrap projects independent vertices and keeps misses and 
 	REQUIRE(result == source);
 	REQUIRE(body.ProjectVertices(result, {}, {}, o, result));
 	REQUIRE(result[0].z == -.75f);
+
+	// Blending absolute positions can round an unchanged coordinate into an edit.
+	const Points onSurface{{3.f / 256, 0, -.75f}};
+	REQUIRE(body.ProjectVertices(onSurface, {}, {.1f}, o, result));
+	CHECK(result == onSurface);
 }
 
 TEST_CASE("Shrinkwrap previews and commits selected meshes as one edit without a cage", "[shrinkwrap]") {
@@ -393,6 +398,16 @@ TEST_CASE("Shrinkwrap previews and commits selected meshes as one edit without a
 		m->mask[1] = .5f;
 		REQUIRE(batch.Add(*m));
 	}
+
+	// A malformed target must not reach seam indexing or invalidate the batch.
+	b.shapeName = "invalid";
+	b.verts[0].x = std::numeric_limits<float>::quiet_NaN();
+	CHECK_FALSE(batch.Add(b));
+	b.verts[0].x = std::numeric_limits<float>::max();
+	CHECK_FALSE(batch.Add(b));
+	b.verts[0] = band[0];
+	b.shapeName = "trim";
+	REQUIRE(batch.Size() == 2);
 
 	ProjectionSurface body;
 	REQUIRE(body.Reset(plane));
@@ -923,6 +938,7 @@ TEST_CASE("Detach removes one profile and leaves the other bindings alone", "[sh
 	CHECK(regions[1].reference == "Body");
 	CHECK(regions[1].weight == .75f);
 	CHECK(regions[1].binding.Rest() == Points{band[4], band[5]});
+	CHECK(regions[1].samples == Points{band[4], band[5]});
 	Points result;
 	REQUIRE(regions[1].binding.Follow(plane, result));
 	CHECK(result == Points{band[4], band[5]});

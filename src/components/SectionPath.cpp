@@ -780,7 +780,7 @@ Status ProjectionSurface::ProjectVertices(const Points& source, const Points& no
 		if (!status)
 			return status;
 		if (m > 0)
-			projected[i] = projected[i] * (1 - m) + source[i] * m;
+			projected[i] = source[i] + (projected[i] - source[i]) * (1 - m);
 	}
 	result.swap(projected);
 	return {};

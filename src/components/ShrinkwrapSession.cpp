@@ -271,6 +271,11 @@ bool ProjectionBatch::Add(const Mesh& mesh) {
 	target.name = mesh.shapeName;
 	target.source = ReadMesh(mesh, 1);
 	const auto& points = target.source.vertices;
+	// CoincidentGroups indexes floor(coordinate / seamTolerance) in int64_t cells.
+	for (auto& p : points)
+		for (int k = 0; k < 3; ++k)
+			if (!(std::abs(p[k] / seamTolerance) < float(INT64_MAX)))
+				return false;
 	target.normals.resize(points.size());
 	for (auto f : target.source.faces) {
 		if (std::max({f.p1, f.p2, f.p3}) >= points.size())
@@ -484,25 +489,33 @@ std::optional<ShrinkwrapPreset> ShrinkwrapPreset::Decode(const std::string& data
 	return preset;
 }
 
+Status Region::Resolve(const Surface& current) {
+	if (!rigid)
+		return binding.Follow(current, samples, mode);
+	MeshAnalysis::SimilarityTransform fit;
+	if (auto status = binding.Rigid(current, fit); !status)
+		return status;
+	samples.clear();
+	for (auto p : binding.Rest())
+		samples.push_back(fit.Apply(p));
+	return {};
+}
+
 Status Session::AttachmentGoals(size_t count, const Surface& reference) {
 	weights.assign(count, 0);
 	goals.resize(count);
 	for (auto& region : regions) {
 		if (region.weight == 0)
 			continue;
-		if (region.indices.size() != region.binding.Rest().size())
-			return {Error::Count};
-		const auto& current = region.surface ? *region.surface : reference;
-		if (region.rigid) {
-			MeshAnalysis::SimilarityTransform fit;
-			if (auto status = region.binding.Rigid(current, fit); !status)
+		// The dialog resolves its fixed snapshots when binding. Only a live
+		// reference supplied by the caller needs to be sampled every frame.
+		if (!region.surface) {
+			if (auto status = region.Resolve(reference); !status)
 				return status;
-			samples.clear();
-			for (auto p : region.binding.Rest())
-				samples.push_back(fit.Apply(p));
 		}
-		else if (auto status = region.binding.Follow(current, samples, region.mode); !status)
-			return status;
+		const auto& samples = region.samples;
+		if (region.indices.size() != samples.size() || samples.size() != region.binding.Rest().size())
+			return {Error::Count};
 		for (size_t k = 0; k < samples.size(); ++k) {
 			size_t i = region.indices[k];
 			if (i >= weights.size() || weights[i] != 0)

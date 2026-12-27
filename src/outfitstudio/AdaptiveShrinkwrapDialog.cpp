@@ -156,6 +156,10 @@ class ShrinkwrapDialog final : public wxDialog {
 	void SelectLayer();
 	void BindRegions(BindAction action);
 	void InspectRegion();
+	void ShowSelection() {
+		ShowSurfaces();
+		Draw();
+	}
 	void Slice(bool initial = false);
 	void PreviewResult();
 	void UpdatePreview(size_t i, const Points& points) {
@@ -345,6 +349,7 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	Button(pickRow, _("Clear selection"), [this] {
 		group->SetSelection(0);
 		ChooseGroup();
+		Draw();
 	});
 	pickRow = Row({});
 	Button(pickRow, _("Add group"), [this] { AddGroup(false); });
@@ -578,7 +583,6 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 		if (target && !dragging && !selecting) {
 			Frame();
 			Draw();
-			canvas->Refresh(false);
 		}
 	});
 	apply->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
@@ -587,8 +591,13 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	});
 	panel->Bind(wxEVT_CHOICE, [this](wxCommandEvent& e) {
 		auto source = e.GetEventObject();
-		if (source == group)
-			return ChooseGroup();
+		if (source == group || source == region) {
+			if (source == group)
+				ChooseGroup();
+			else
+				InspectRegion();
+			return ShowSelection();
+		}
 		if (source == tool) {
 			pickVertices->SetValue(false);
 			panel->Scroll(0, 0);
@@ -614,8 +623,6 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 		}
 		if ((source == reference || source == behavior) && region->GetSelection() > 0)
 			return BindRegions(BindAction::Update);
-		if (source == region)
-			return InspectRegion();
 		if (source == body && session.regions.empty())
 			reference->SetSelection(body->GetSelection());
 		PreviewResult();
@@ -632,10 +639,8 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 			pickVertices->SetValue(false);
 		if (source == preserve || source == pickVertices || source == gridSettings)
 			return ConfigureMode();
-		if (source == showSurface || source == transparent || source == showReference) {
-			ShowSurfaces();
-			return Draw();
-		}
+		if (source == showSurface || source == transparent || source == showReference)
+			return ShowSelection();
 		if (source == showCage) {
 			SetBoxTool(false);
 			hover = -1;
@@ -1170,8 +1175,6 @@ void ShrinkwrapDialog::InspectRegion() {
 		behavior->SetSelection(r.rigid ? 2 : r.mode == Mode::Snap ? 1 : 0);
 		editing = false;
 	}
-	ShowSurfaces();
-	Draw();
 }
 
 bool ShrinkwrapDialog::BindSet(const std::vector<RegionSettings>& settings, std::vector<Region>& result) {
@@ -1201,7 +1204,6 @@ void ShrinkwrapDialog::BindRegions(BindAction action) {
 	int id = action == BindAction::Remaining && active > 0 ? body->GetSelection() : reference->GetSelection();
 	auto reject = [&](const wxString& reason) {
 		InspectRegion();
-		PreviewResult();
 		message->SetLabel(reason);
 		message->SetToolTip(reason);
 	};
@@ -1279,7 +1281,7 @@ void ShrinkwrapDialog::BindRegions(BindAction action) {
 	}
 	std::vector<Region> next;
 	if (settings.empty() || !BindSet(settings, next))
-		return reject(_("Cannot bind attachment. Check the reference and bind distance."));
+		return reject(_("Cannot bind attachment. Check the reference, bind distance and behavior."));
 	if (adding) {
 		session.regions.push_back(std::move(next.front()));
 		active = int(session.regions.size());
@@ -1523,7 +1525,7 @@ void ShrinkwrapDialog::Segments(const std::string& name, const Points& ends, Vec
 }
 
 void ShrinkwrapDialog::Guides() {
-	const auto& result = session.Result();
+	const auto& result = target->verts;
 	Points bars, path, contacts;
 	if (ModeSelected() == ToolMode::Sections && validSections && showSections->IsChecked()) {
 		for (auto& row : session.sections) {
@@ -1808,7 +1810,8 @@ void ShrinkwrapDialog::Down(wxMouseEvent& e) {
 		int hit = GroupAt(e.GetPosition(), e.AltDown() || wxGetKeyState(WXK_ALT));
 		hover = -1;
 		group->SetSelection(hit + 1);
-		return ChooseGroup();
+		ChooseGroup();
+		return ShowSelection();
 	}
 	if (!Picking() && (!CageVisible() || session.cage.Controls().empty()))
 		return;

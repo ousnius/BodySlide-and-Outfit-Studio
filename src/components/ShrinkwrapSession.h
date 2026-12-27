@@ -69,6 +69,8 @@ struct Region : RegionSettings {
 	// Dialog snapshots are shared by regions on the same mesh. Standalone
 	// sessions can still supply a dynamic surface to Evaluate.
 	std::shared_ptr<const Surface> surface;
+	Points samples;
+	Status Resolve(const Surface& current);
 };
 
 struct ShrinkwrapPreset {
@@ -88,7 +90,7 @@ class Session {
 	friend class ProjectionBatch;
 	Status AttachmentGoals(size_t count, const Surface& reference);
 	SectionPath path;
-	Points normals, guide, goals, samples;
+	Points normals, guide, goals;
 	std::vector<float> weights;
 	Points result;
 

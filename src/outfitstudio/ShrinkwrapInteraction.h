@@ -73,13 +73,8 @@ inline bool DetachFromRegion(std::vector<Region>& regions, size_t index, const V
 	}
 
 	Region next = regions[index];
-	if (!next.binding.KeepSamples(keep))
+	if (!next.surface || !next.binding.KeepSamples(keep) || !next.Resolve(*next.surface))
 		return false;
-	if (next.rigid) {
-		MeshAnalysis::SimilarityTransform fit;
-		if (!next.surface || !next.binding.Rigid(*next.surface, fit))
-			return false;
-	}
 	next.indices.clear();
 	for (size_t i = 0; i < indices.size(); ++i)
 		if (keep[i])
@@ -167,7 +162,7 @@ bool BindAttachments(const std::vector<RegionSettings>& settings,
 		auto& region = next.emplace_back();
 		static_cast<RegionSettings&>(region) = item;
 		region.surface = ref.surface;
-		if (!ref.pose.Bind(source, region, item.distance, *ref.surface, project, *ref.mesh, sourceMesh, edit))
+		if (!ref.pose.Bind(source, region, item.distance, *ref.surface, project, *ref.mesh, sourceMesh, edit) || !region.Resolve(*ref.surface))
 			return false;
 	}
 	result.swap(next);
