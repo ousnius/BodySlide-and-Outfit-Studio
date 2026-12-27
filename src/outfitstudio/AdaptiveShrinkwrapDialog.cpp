@@ -56,6 +56,7 @@ class ShrinkwrapDialog final : public wxDialog {
 	bool Picking() const { return GroupMode() && pickVertices->IsChecked(); }
 	bool AttachmentControls() const { return !Direct() || GroupMode(); }
 	VertexGroup& SelectionPoints() { return Picking() ? vertices : selected; }
+	void VertexSelectionChanged();
 	void AddGroup(bool repeat);
 	void RefreshGroups(int active);
 	void ChooseGroup();
@@ -260,7 +261,11 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	auto buttons = new wxBoxSizer(wxHORIZONTAL);
 	auto fit = new wxButton(this, wxID_ANY, _("Frame target"));
 	buttons->Add(fit);
-	auto help = new wxBitmapButton(this, wxID_HELP, wxArtProvider::GetBitmapBundle(wxART_QUESTION, wxART_BUTTON, wxSize(16, 16)));
+	const wxSize iconSize(16, 16);
+	auto helpIcon = wxBitmapBundle::FromSVGFile(wxString::FromUTF8(Config["AppDir"]) + "/res/images/ShrinkwrapHelp.svg", iconSize);
+	if (!helpIcon.IsOk())
+		helpIcon = wxArtProvider::GetBitmapBundle(wxART_QUESTION, wxART_BUTTON, iconSize);
+	auto help = new wxBitmapButton(this, wxID_HELP, helpIcon);
 	help->SetName(_("Shrinkwrap help"));
 	help->SetToolTip(_("Shrinkwrap help (F1)"));
 	help->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ShowHelp(); });
@@ -334,10 +339,7 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	auto pickRow = Row({});
 	Button(pickRow, _("Select linked"), [this] {
 		vertices = pattern->Linked(vertices);
-		group->SetSelection(0);
-		region->SetSelection(0);
-		UpdateRegion();
-		removeGroup->Disable();
+		VertexSelectionChanged();
 		Draw();
 	});
 	Button(pickRow, _("Clear selection"), [this] {
@@ -566,7 +568,12 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 		});
 	Bind(wxEVT_CHAR_HOOK, &ShrinkwrapDialog::Key, this);
 	// wx suppresses CHAR_HOOK during capture. The focused canvas still gets KEY_DOWN.
-	canvas->Bind(wxEVT_KEY_DOWN, &ShrinkwrapDialog::Key, this);
+	canvas->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& e) {
+		if (canvas->HasCapture() && e.GetKeyCode() == WXK_ESCAPE)
+			Key(e);
+		else
+			e.Skip();
+	});
 	fit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
 		if (target && !dragging && !selecting) {
 			Frame();
@@ -620,20 +627,21 @@ ShrinkwrapDialog::ShrinkwrapDialog(wxWindow* parent,
 	rows->Bind(wxEVT_TEXT, updateCount);
 	rows->Bind(wxEVT_SPINCTRLDOUBLE, updateCount);
 	panel->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& e) {
-		if (e.GetEventObject() == preserve)
+		auto source = e.GetEventObject();
+		if (source == preserve)
 			pickVertices->SetValue(false);
-		if (e.GetEventObject() == preserve || e.GetEventObject() == pickVertices || e.GetEventObject() == gridSettings)
+		if (source == preserve || source == pickVertices || source == gridSettings)
 			return ConfigureMode();
-		if (e.GetEventObject() == showSurface || e.GetEventObject() == transparent || e.GetEventObject() == showReference) {
+		if (source == showSurface || source == transparent || source == showReference) {
 			ShowSurfaces();
 			return Draw();
 		}
-		else if (e.GetEventObject() == showCage) {
+		if (source == showCage) {
 			SetBoxTool(false);
 			hover = -1;
 			return Draw();
 		}
-		else if (e.GetEventObject() != includeAttachments && e.GetEventObject() != useMask)
+		if (source != includeAttachments && source != useMask)
 			return Draw();
 		PreviewResult();
 	});
@@ -733,19 +741,24 @@ void ShrinkwrapDialog::LoadPreset() {
 	RefreshGroups(0);
 }
 
+void ShrinkwrapDialog::VertexSelectionChanged() {
+	group->SetSelection(0);
+	removeGroup->Disable();
+	region->SetSelection(0);
+	UpdateRegion();
+}
+
 void ShrinkwrapDialog::ChooseGroup() {
 	int index = group->GetSelection();
 	vertices.clear();
-	if (index > 0)
-		for (auto i : groups[index - 1])
-			if (pattern->Primary(i))
-				vertices.push_back(i);
 	int match = 0;
 	if (index > 0) {
 		const auto& members = groups[index - 1];
+		for (auto i : members)
+			if (pattern->Primary(i))
+				vertices.push_back(i);
 		for (size_t i = 0; i < session.regions.size(); ++i) {
-			const auto& indices = session.regions[i].indices;
-			if (GroupAttached(members, indices)) {
+			if (GroupAttached(members, session.regions[i].indices)) {
 				match = int(i + 1);
 				break;
 			}
@@ -781,7 +794,8 @@ void ShrinkwrapDialog::AddGroup(bool repeat) {
 
 void ShrinkwrapDialog::DrawGroups() {
 	Points points, assigned, active, highlight;
-	const auto& selection = boxing ? BoxSelection() : vertices;
+	const auto pending = boxing ? BoxSelection() : VertexGroup{};
+	const auto& selection = boxing ? pending : vertices;
 	if (Picking()) {
 		for (size_t i = 0; i < batch.Source(0).vertices.size(); ++i)
 			if (pattern->Primary(i))
@@ -961,7 +975,7 @@ void ShrinkwrapDialog::ShowHelp() {
 			if (e.GetKeyCode() == WXK_ESCAPE)
 				helpWindow->Close();
 			else
-				e.Skip();
+				e.DoAllowNextEvent();
 		});
 	}
 	helpWindow->Show();
@@ -969,8 +983,9 @@ void ShrinkwrapDialog::ShowHelp() {
 }
 
 void ShrinkwrapDialog::Key(wxKeyEvent& e) {
-	int key = e.GetKeyCode();
-	if (key == WXK_F1) {
+	const int key = e.GetKeyCode();
+	const int mods = e.GetModifiers();
+	if (key == WXK_F1 && mods == wxMOD_NONE) {
 		if (!canvas->HasCapture() && !e.IsAutoRepeat())
 			ShowHelp();
 		return;
@@ -995,16 +1010,15 @@ void ShrinkwrapDialog::Key(wxKeyEvent& e) {
 			EndModal(wxID_CANCEL);
 		return;
 	}
-	// Do not intercept typing, clipboard shortcuts or spin control undo.
-	if (!target || !canvas->HasFocus() || selecting || dragging || navigation != wxMOUSE_BTN_NONE) {
-		e.Skip();
-		return;
-	}
-	if (key == 'W' && !e.HasAnyModifiers()) {
+	// Let controls process their normal key events without forwarding the hook to the application.
+	if (!target || !canvas->HasFocus() || selecting || dragging || navigation != wxMOUSE_BTN_NONE)
+		return e.DoAllowNextEvent();
+	if (key == 'W' && mods == wxMOD_NONE) {
 		wireframe->SetValue(!wireframe->IsChecked());
 		Draw();
 	}
-	else if (key == WXK_NUMPAD1 || key == WXK_NUMPAD3 || key == WXK_NUMPAD7 || key == WXK_NUMPAD5) {
+	else if ((key == WXK_NUMPAD5 && mods == wxMOD_NONE)
+			 || ((key == WXK_NUMPAD1 || key == WXK_NUMPAD3 || key == WXK_NUMPAD7) && (mods == wxMOD_NONE || mods == wxMOD_CONTROL))) {
 		if (key == WXK_NUMPAD5)
 			view.SetPerspective(!view.perspective);
 		else {
@@ -1022,33 +1036,25 @@ void ShrinkwrapDialog::Key(wxKeyEvent& e) {
 		Draw();
 	}
 	else if (Picking()) {
-		if (key == 'L' && !e.ControlDown() && hover >= 0) {
+		if (key == 'L' && (mods == wxMOD_NONE || mods == wxMOD_SHIFT) && hover >= 0) {
 			auto linked = pattern->Linked({size_t(hover)});
 			vertices = SelectControls(vertices, linked, e.ShiftDown() ? Selection::Subtract : Selection::Add, batch.Source(0).vertices.size());
-			group->SetSelection(0);
-			removeGroup->Disable();
-			region->SetSelection(0);
-			UpdateRegion();
-			Draw();
 		}
-		else if (key == 'A' && !e.ControlDown()) {
-			group->SetSelection(0);
-			region->SetSelection(0);
-			removeGroup->Disable();
+		else if (key == 'A' && (mods == wxMOD_NONE || mods == wxMOD_ALT)) {
 			vertices.clear();
 			if (!e.AltDown())
 				for (size_t i = 0; i < batch.Source(0).vertices.size(); ++i)
 					if (pattern->Primary(i))
 						vertices.push_back(i);
-			UpdateRegion();
-			Draw();
 		}
 		else
-			e.Skip();
+			return e.DoAllowNextEvent();
+		VertexSelectionChanged();
+		Draw();
 	}
 	else if (!CageVisible())
-		e.Skip();
-	else if (key == WXK_TAB && !selected.empty()) {
+		e.DoAllowNextEvent();
+	else if (key == WXK_TAB && mods == wxMOD_NONE && !selected.empty()) {
 		auto points = ScreenPoints();
 		for (auto& point : points)
 			if (point.index == selected.back()) {
@@ -1059,7 +1065,7 @@ void ShrinkwrapDialog::Key(wxKeyEvent& e) {
 				break;
 			}
 	}
-	else if (key == 'A' && !e.ControlDown()) {
+	else if (key == 'A' && (mods == wxMOD_NONE || mods == wxMOD_ALT)) {
 		if (e.AltDown()) {
 			selected.clear();
 			Draw();
@@ -1067,20 +1073,20 @@ void ShrinkwrapDialog::Key(wxKeyEvent& e) {
 		else
 			SelectAll(Selection::Replace);
 	}
-	else if (key == 'I' && e.ControlDown())
+	else if (key == 'I' && mods == wxMOD_CONTROL)
 		SelectAll(Selection::Invert);
-	else if ((key == WXK_NUMPAD_ADD || key == WXK_NUMPAD_SUBTRACT) && e.ControlDown()) {
+	else if ((key == WXK_NUMPAD_ADD || key == WXK_NUMPAD_SUBTRACT) && mods == wxMOD_CONTROL) {
 		SelectRing(selected, session.cage, session.grid, key == WXK_NUMPAD_ADD);
 		Draw();
 	}
-	else if (key == 'B' && !e.ControlDown() && !e.IsAutoRepeat())
+	else if (key == 'B' && mods == wxMOD_NONE && !e.IsAutoRepeat())
 		SetBoxTool(!boxTool);
-	else if ((key == 'Z' || key == 'Y') && e.ControlDown()) {
+	else if (((key == 'Z' || key == 'Y') && mods == wxMOD_CONTROL) || (key == 'Z' && mods == (wxMOD_CONTROL | wxMOD_SHIFT))) {
 		if (history.Step(session.cage, key == 'Y' || e.ShiftDown()))
 			PreviewResult();
 	}
 	else
-		e.Skip();
+		e.DoAllowNextEvent();
 }
 
 void ShrinkwrapDialog::Place(const Points& rest) {
@@ -1112,9 +1118,7 @@ void ShrinkwrapDialog::SelectLayer() {
 	if (selected.empty())
 		return;
 	int k = layer->GetSelection();
-	auto& count = session.grid.count;
-	int stride = k == 0 ? 1 : k == 1 ? count[0] : count[0] * count[1];
-	auto index = [&](size_t i) { return i / stride % count[k]; };
+	auto index = [&](size_t i) { return ControlUVW(i, session.grid)[k]; };
 	auto active = index(selected.back());
 	selected.clear();
 	for (size_t i = 0; i < session.cage.Controls().size(); ++i)
@@ -1786,12 +1790,8 @@ void ShrinkwrapDialog::EndSelection(bool cancel) {
 			SelectionPoints() = BoxSelection();
 		else
 			SelectControl(SelectionPoints(), pressed, addSelection, subtractSelection);
-		if (Picking()) {
-			group->SetSelection(0);
-			removeGroup->Disable();
-			region->SetSelection(0);
-			UpdateRegion();
-		}
+		if (Picking())
+			VertexSelectionChanged();
 	}
 	selecting = boxing = false;
 	SetBoxTool(false);
@@ -1981,6 +1981,9 @@ void OutfitStudioFrame::OnAdaptiveShrinkwrap(wxCommandEvent&) {
 		ShrinkwrapDialog dialog(this, *glView, meshes, batch, base ? glView->GetMesh(base->name.get()) : nullptr, *project, *state);
 		if (!state->sliderName.empty())
 			dialog.SetTitle(dialog.GetTitle() + " - " + wxString::FromUTF8(state->sliderName));
+		// Keep editor accelerators and main viewport shortcuts out of the modal event loop.
+		wxEventBlocker blockCommands(this, wxEVT_MENU);
+		wxEventBlocker blockKeys(glView, wxEVT_CHAR_HOOK);
 		if (dialog.ShowModal() != wxID_OK)
 			return;
 		bool valid = !project->bPose && activeItem && activeItem->GetShape() == shapes.front();

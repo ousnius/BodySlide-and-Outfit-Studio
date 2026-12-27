@@ -89,7 +89,7 @@ class SectionPath {
 
 public:
 	Status Prepare(const Points& rest, Faces faces, std::vector<Section> sections);
-	// Pass cage-only positions, optional dense Stage 2 goals and weights, and
+	// Pass cage-only positions, optional attachment goals and weights, and
 	// one source normal per station when requested. Only success publishes output.
 	Status Evaluate(const Points& guide,
 					const Points& goals,

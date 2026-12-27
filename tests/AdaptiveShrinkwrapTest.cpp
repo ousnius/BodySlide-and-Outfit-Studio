@@ -20,7 +20,6 @@ using namespace nifly;
 using Points = std::vector<Vector3>;
 using Faces = std::vector<Triangle>;
 
-// Stage1-fixture.json arrays embedded for identical CTest and VS working directories.
 // Nine rings of eight points, contact at index 1, then two cap centers.
 
 const Points body = {
@@ -171,8 +170,7 @@ void Measure(const Points& points, const SurfaceFit::SurfaceQuery& surface, cons
 		else if (n.dot(normal(rest)) < 0)
 			inverted++;
 	}
-	std::cout << " width thickness ridge (%) " << 100 * width << " " << 100 * thick << " " << 100 * ridge << " contactMax drift pathRatio minGap collapsed inverted " << contact
-			  << " " << drift << " " << PathLength(points) / PathLength(rest) << " " << minGap << " " << collapsed << " " << inverted << '\n';
+	CAPTURE(pins, method, width, thick, ridge, contact, drift, minGap, collapsed, inverted);
 	if (method == 3) {
 		REQUIRE(width <= .005f);
 		REQUIRE(thick <= .005f);
@@ -181,7 +179,7 @@ void Measure(const Points& points, const SurfaceFit::SurfaceQuery& surface, cons
 		REQUIRE(collapsed == 0);
 		REQUIRE(inverted == 0);
 	}
-	// SurfaceFit uses finite lock weights in clipping passes. Report its raw drift.
+	// SurfaceFit uses finite lock weights in clipping passes.
 	if (method == 0 || method == 3)
 		REQUIRE(drift < 1e-5f);
 	if (method == 0)
@@ -190,7 +188,6 @@ void Measure(const Points& points, const SurfaceFit::SurfaceQuery& surface, cons
 } // namespace
 
 TEST_CASE("Thick strap comparison with one and two attached ends", "[shrinkwrap]") {
-	using Clock = std::chrono::steady_clock;
 	auto vertices = body;
 	auto faces = bodyFaces;
 	AABBTree tree(vertices.data(), faces.data(), uint32_t(faces.size()), 100, 2);
@@ -227,9 +224,8 @@ TEST_CASE("Thick strap comparison with one and two attached ends", "[shrinkwrap]
 			}
 		}
 		for (int method = 0; method < 4; method++) {
-			auto start = Clock::now();
+			CAPTURE(pins, method);
 			auto output = input;
-			SurfaceFit::Result fit;
 			if (method == 0) {
 				for (int j = 0; j < 74; j++)
 					if (!opts.lock[j])
@@ -245,15 +241,8 @@ TEST_CASE("Thick strap comparison with one and two attached ends", "[shrinkwrap]
 			}
 			else {
 				opts.reliefSmoothing = method == 1 ? 0 : 3;
-				fit = SurfaceFit::Fit(input, restFaces, body, bodyFaces, opts);
-				output = fit.positions;
+				output = SurfaceFit::Fit(input, restFaces, body, bodyFaces, opts).positions;
 			}
-			auto us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
-			std::cout << "pins " << pins << " method " << method << " us " << us;
-			if (method == 1 || method == 2)
-				std::cout << " fit " << fit.pulled << " " << fit.followed << " " << fit.meanGapError << " " << fit.maxGapError << " " << fit.insideBefore << " " << fit.insideAfter
-						  << " " << fit.pokeBefore << " " << fit.pokeAfter << " " << fit.flipped << " " << fit.meanMove << " " << fit.maxMove << " " << fit.meanStrain << " "
-						  << fit.maxStrain << " " << fit.strainedEdges << " " << fit.relaxed;
 			Measure(output, surface, frames, pins, method);
 		}
 	}
@@ -261,7 +250,6 @@ TEST_CASE("Thick strap comparison with one and two attached ends", "[shrinkwrap]
 
 TEST_CASE("Attachment and cage on the original thick strap", "[shrinkwrap][lattice]") {
 	using namespace AdaptiveShrinkwrap;
-	using Clock = std::chrono::steady_clock;
 	Surface garment{42, {{-6, -3, 0}, {6, -3, 0}, {6, 3, 0}, {-6, 3, 0}}, {{0, 1, 2}, {0, 2, 3}}};
 	Attachments attachments;
 	REQUIRE(attachments.BindClosest(garment, rest, 3));
@@ -303,11 +291,9 @@ TEST_CASE("Attachment and cage on the original thick strap", "[shrinkwrap][latti
 		auto evaluate = [&] { return cage.Evaluate(out) && attachments.Follow(current, goals) && Blend(out, goals, weights); };
 		REQUIRE(evaluate());
 		auto first = out;
-		auto start = Clock::now();
 		for (int i = 0; i < 100; ++i)
 			if (!evaluate())
 				FAIL("Invalid preview");
-		auto us = std::chrono::duration<double, std::micro>(Clock::now() - start).count() / 100;
 		float position = 0, offset = 0, drift = 0, width = 0, thick = 0, repeat = 0;
 		for (size_t i = 0; i < rest.size(); ++i) {
 			repeat = std::max(repeat, out[i].DistanceTo(first[i]));
@@ -334,8 +320,7 @@ TEST_CASE("Attachment and cage on the original thick strap", "[shrinkwrap][latti
 		float reset = 0;
 		for (size_t i = 0; i < out.size(); ++i)
 			reset = std::max(reset, out[i].DistanceTo(rest[i]));
-		std::cout << "strap " << scenario << " " << position << " " << offset << " " << drift << " " << repeat << " " << reset << " " << 100 * width << " " << 100 * thick << " "
-				  << 100 * strain << " " << diag.inverted << " " << us << '\n';
+		CAPTURE(width, thick, strain);
 		REQUIRE(position < 1e-5f);
 		REQUIRE(offset < 1e-5f);
 		REQUIRE(drift == 0);
@@ -413,7 +398,7 @@ TEST_CASE("Transported profiles keep the original strap and expose incompatible 
 			for (auto j : sections.back().members)
 				weights[j] = 1;
 		if (scenario == 'A' || scenario == 'S') {
-			// Match the Stage 1 projected first end, including its fixed section orientation.
+			// Match the projected first end, including its fixed section orientation.
 			auto normals = SurfaceFit::VertexNormals(body, bodyFaces, .0001f);
 			SurfaceFit::SurfaceQuery query(body, bodyFaces, normals);
 			auto h = query.Closest({-4, 0, -.8f}, 1);
@@ -425,11 +410,9 @@ TEST_CASE("Transported profiles keep the original strap and expose incompatible 
 		auto evaluate = [&] { return solver.Evaluate(guide, goals, weights, &target, {}, o, out, r); };
 		REQUIRE(evaluate());
 		auto first = out;
-		auto start = std::chrono::steady_clock::now();
 		for (int k = 0; k < 20; ++k)
 			if (!evaluate())
 				FAIL("Repeated solve failed");
-		double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count() / 20;
 		REQUIRE(out == first);
 		float shape = 0, width = 0, thickness = 0, ridge = 0, contact = 0, minDot = 1, reset = 0;
 		Vector3 prior;
@@ -462,9 +445,7 @@ TEST_CASE("Transported profiles keep the original strap and expose incompatible 
 			collapsed += normal(out).length() < 1e-7f;
 			reversed += normal(out).dot(normal(rest)) < 0;
 		}
-		std::cout << "profile " << scenario << " " << width * 100 << " " << thickness * 100 << " " << ridge * 100 << " " << shape << " " << minDot << " " << r.strain * 100 << " "
-				  << contact << " " << r.minGap << " " << r.penetrations << " " << r.ambiguous << " " << collapsed << " " << reversed << " " << r.unresolved << " " << r.iterations
-				  << " " << r.maxStretch << " " << us << " " << reset << '\n';
+		CAPTURE(contact, collapsed, reversed, r.strain, r.maxStretch, r.unresolved);
 		REQUIRE(reset < 1e-5f);
 		if (scenario == 'D') {
 			// The pinned garment maps a unit width to (0.2,0,1).
@@ -996,8 +977,7 @@ TEST_CASE("Irregular sections preserve residuals and expose transition strain", 
 				edge = std::max(edge, std::abs(out[u].DistanceTo(out[v]) / restPath[u].DistanceTo(restPath[v]) - 1));
 			}
 		}
-		std::cout << "irregular " << mode << " " << profile << " " << residual << " " << edge << " " << area << " " << flips << " " << collapsed << " " << error << " "
-				  << report.orientationConflicts << '\n';
+		CAPTURE(mode, report.orientationConflicts);
 		REQUIRE(profile < 2e-6f);
 		REQUIRE(residual < 2e-6f);
 		REQUIRE(collapsed == 0);

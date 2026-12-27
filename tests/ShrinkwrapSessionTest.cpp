@@ -703,6 +703,16 @@ TEST_CASE("Coincident cage picks identify different layers and bind only influen
 		CHECK((result[i] != vertices[i]) == std::binary_search(affected.begin(), affected.end(), i));
 }
 
+TEST_CASE("Linked selection visits each seam and connected piece once", "[shrinkwrap]") {
+	Surface mesh{1, {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 1, 0}, {1, 1, 0}, {2, 1, 0}, {3, 1, 0}}, {{0, 1, 2}, {3, 4, 5}}};
+	VertexPattern pattern(mesh);
+	auto linked = pattern.Linked({3, 2, 3, SIZE_MAX});
+	CHECK(linked == VertexGroup{2, 0, 1, 4, 5});
+	CHECK(pattern.Expand(linked) == VertexGroup{0, 1, 2, 3, 4, 5});
+	CHECK(SelectControls({6}, linked, Selection::Add, 7) == VertexGroup{6, 2, 0, 1, 4, 5});
+	CHECK(SelectControls({1, 6, 2}, linked, Selection::Subtract, 7) == VertexGroup{6});
+}
+
 TEST_CASE("Preserve Shape repeats an open triangular tube across a split seam", "[shrinkwrap]") {
 	Surface tube;
 	auto& p = tube.vertices;

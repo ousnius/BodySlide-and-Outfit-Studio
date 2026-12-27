@@ -180,7 +180,6 @@ TEST_CASE("Lattice limits, continuity and sampled Jacobian warnings", "[lattice]
 	REQUIRE(cage.Evaluate(out));
 	float boundary = std::max(std::abs(out[0].z - out[1].z), std::abs(out[2].z - out[1].z));
 	float error = std::abs(out[0].z - (1 - eps));
-	std::cout << "boundary delta " << boundary << " interpolation error " << error << '\n';
 	REQUIRE(boundary < 2 * eps);
 	REQUIRE(error < 1e-6f);
 	REQUIRE(cage.Inspect().inverted == 0);
@@ -195,7 +194,7 @@ TEST_CASE("Lattice limits, continuity and sampled Jacobian warnings", "[lattice]
 	REQUIRE_FALSE(cage.ResetGrid(g, out));
 }
 
-TEST_CASE("Measure Stage 2 preparation and repeated updates", "[.benchmark]") {
+TEST_CASE("Measure attachment and lattice preparation and repeated updates", "[.benchmark]") {
 	using namespace AdaptiveShrinkwrap;
 	using Clock = std::chrono::steady_clock;
 	auto time = [](int repeats, auto fn) {

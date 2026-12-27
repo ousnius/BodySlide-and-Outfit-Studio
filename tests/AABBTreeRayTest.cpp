@@ -6,9 +6,7 @@ See the included LICENSE file
 #include "utils/AABBTree.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
-#include <chrono>
 #include <cmath>
-#include <iostream>
 #include <random>
 
 namespace {
@@ -273,22 +271,13 @@ TEST_CASE("Seed 645 differential ray corpus", "[ray]") {
 		f.emplace_back(i, i + 1, i + 2);
 	}
 	AABBTree tree(v.data(), f.data(), uint32_t(f.size()), 100, 2);
-	using Clock = std::chrono::steady_clock;
-	Clock::duration fast{}, slow{};
-	int hits = 0;
 	for (int i = 0; i < 10000; i++) {
 		CAPTURE(i);
 		auto o = point(), d = point();
 		Options opt{static_cast<Direction>(i % 3), static_cast<Side>((i / 3) % 3), i % 2 ? .01 : 0., double(1 + i % 9)};
-		auto start = Clock::now();
 		auto h = tree.NearestRayHit(o, d, opt);
-		auto mid = Clock::now();
 		auto ref = Exhaustive(v, f, o, d, opt);
-		auto end = Clock::now();
-		fast += mid - start;
-		slow += end - mid;
 		if (h) {
-			hits++;
 			REQUIRE(std::abs(h->normal.length2() - 1) < 1e-6f);
 			const auto& tri = f[h->facet];
 			for (int axis = 0; axis < 3; axis++) {
@@ -300,6 +289,4 @@ TEST_CASE("Seed 645 differential ray corpus", "[ray]") {
 		}
 		Compare(h, ref);
 	}
-	std::cout << "hits " << hits << " BVH ms " << std::chrono::duration<double, std::milli>(fast).count() << " oracle ms "
-			  << std::chrono::duration<double, std::milli>(slow).count() << '\n';
 }

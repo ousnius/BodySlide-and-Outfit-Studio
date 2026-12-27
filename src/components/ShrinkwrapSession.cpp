@@ -7,8 +7,9 @@ See the included LICENSE file
 #include "UndoState.h"
 #include <algorithm>
 #include <cmath>
-#include <numeric>
 #include <nlohmann/json.hpp>
+#include <numeric>
+#include <utility>
 
 namespace AdaptiveShrinkwrap {
 Surface ReadMesh(const Mesh& mesh, uint64_t key) {
@@ -93,14 +94,14 @@ VertexGroup VertexPattern::Expand(const VertexGroup& selected) const {
 }
 
 VertexGroup VertexPattern::Linked(const VertexGroup& selected) const {
-	std::set<size_t> seen;
+	std::vector<unsigned char> seen(root.size());
 	VertexGroup result;
 	for (auto i : selected)
-		if (i < root.size() && seen.insert(root[i]).second)
+		if (i < root.size() && !std::exchange(seen[root[i]], 1))
 			result.push_back(root[i]);
 	for (size_t i = 0; i < result.size(); ++i)
 		for (auto j : edges[result[i]])
-			if (seen.insert(j).second)
+			if (!std::exchange(seen[j], 1))
 				result.push_back(j);
 	return result;
 }
@@ -513,7 +514,8 @@ Status Session::AttachmentGoals(size_t count, const Surface& reference) {
 	return {};
 }
 
-Status ProjectionBatch::ProjectGroups(const ProjectionSurface& body, const PathOptions& options, const VertexGroups& groups, Session& session, const Surface& reference, bool attach) {
+Status ProjectionBatch::ProjectGroups(
+	const ProjectionSurface& body, const PathOptions& options, const VertexGroups& groups, Session& session, const Surface& reference, bool attach) {
 	if (targets.size() != 1)
 		return {Error::Count};
 	const auto& t = targets.front();
