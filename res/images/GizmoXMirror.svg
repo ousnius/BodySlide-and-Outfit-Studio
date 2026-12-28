@@ -1,3 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
-<path d="M12 2V22" fill="none" stroke="#3d3d3d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 2V22" fill="none" stroke="#ffa61a" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 14L1.3 14" fill="none" stroke="#3d3d3d" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 14L1.3 14" fill="none" stroke="#ef6659" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 14L4.2 20" fill="none" stroke="#3d3d3d" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 14L4.2 20" fill="none" stroke="#66cf75" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 14L6.4 4" fill="none" stroke="#3d3d3d" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.4 14L6.4 4" fill="none" stroke="#64afff" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.4" cy="14" r="1.7" fill="#3d3d3d" stroke="#ffffff" stroke-width="1"/><path d="M17.6 14L22.7 14" fill="none" stroke="#3d3d3d" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 14L22.7 14" fill="none" stroke="#ef6659" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 14L19.8 20" fill="none" stroke="#3d3d3d" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 14L19.8 20" fill="none" stroke="#66cf75" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 14L17.6 4" fill="none" stroke="#3d3d3d" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 14L17.6 4" fill="none" stroke="#64afff" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17.6" cy="14" r="1.7" fill="#3d3d3d" stroke="#ffffff" stroke-width="1"/>
+  <path d="M12 3V21" fill="none" stroke="#3d3d3d" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M12 3V21" fill="none" stroke="#ffa61a" stroke-width="1.65" stroke-linecap="round"/>
+  <g fill="none" stroke="#3d3d3d" stroke-width="2.3">
+    <circle cx="5.7" cy="12" r="3.85"/><circle cx="18.3" cy="12" r="3.85"/>
+  </g>
+  <g fill="none" stroke="#41d5f5" stroke-width="1.55">
+    <circle cx="5.7" cy="12" r="3.85"/><circle cx="18.3" cy="12" r="3.85"/>
+  </g>
+  <g fill="#3d3d3d" stroke="#fff" stroke-width="1">
+    <circle cx="5.7" cy="12" r="1.85"/><circle cx="18.3" cy="12" r="1.85"/>
+  </g>
 </svg>
