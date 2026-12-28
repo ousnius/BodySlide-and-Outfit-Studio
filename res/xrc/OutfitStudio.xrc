@@ -239,16 +239,16 @@
 								<bitmap default_size="24,24">$(AppDir)\res\images\IndividualOrigins.svg</bitmap>
 								<toggle>1</toggle>
 							</object>
-							<object class="tool" name="editShowOriginAxes">
-								<label>Show Origin Axes</label>
-								<tooltip>Show the local X, Y and Z axes at each pivot anchor.</tooltip>
-								<bitmap default_size="24,24">$(AppDir)\res\images\ShowOriginAxes.svg</bitmap>
-								<toggle>1</toggle>
-							</object>
 							<object class="tool" name="editGizmoXMirror">
 								<label>Gizmo X Mirror</label>
 								<tooltip>Mirror mesh transforms across the X axis independently of brush mirroring.</tooltip>
 								<bitmap default_size="24,24">$(AppDir)\res\images\GizmoXMirror.svg</bitmap>
+								<toggle>1</toggle>
+							</object>
+							<object class="tool" name="editShowOriginAxes">
+								<label>Show Origin Axes</label>
+								<tooltip>Show the local X, Y and Z axes at each pivot anchor.</tooltip>
+								<bitmap default_size="24,24">$(AppDir)\res\images\ShowOriginAxes.svg</bitmap>
 								<toggle>1</toggle>
 							</object>
 							<object class="tool" name="editNormalOrientation">
