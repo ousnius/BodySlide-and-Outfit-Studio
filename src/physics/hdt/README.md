@@ -67,3 +67,6 @@ dependencies on the game and its engine were replaced:
 * Wind is a preview control (strength and direction) rather than the weather
   and actor state the game derives it from, and it is stronger at maximum than
   the strongest vanilla weather.
+* The solver is set up like the game's, but the preview in the window uses the
+  default settings of FSMP rather than the user's `configs.json`. Only the MCP
+  tools read that file.
