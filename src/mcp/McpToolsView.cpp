@@ -5,6 +5,7 @@ See the included LICENSE file
 
 #include "OutfitStudioMcp.h"
 #include "McpHelpers.h"
+#include "McpPhysicsRun.h"
 #include "components/PoseMath.h"
 #include "project/ProjectOperations.h"
 #include "project/StudioSession.h"
@@ -417,6 +418,9 @@ public:
 			}
 		}
 
+		if (physicsShown)
+			session->GetProject()->physicsPose = physicsPose;
+
 		// The pose first, the meshes are rebuilt with the slider values below
 		if (pose) {
 			pose.reset();
@@ -448,6 +452,9 @@ public:
 	bool vertexColorsChanged = false;
 	// Set while a render poses the skeleton, puts the pose back when it goes
 	std::optional<McpPoseScope> pose;
+	// Set while a render shows its own simulation: what the project showed before
+	bool physicsShown = false;
+	const AnimPoseOverrideMap* physicsPose = nullptr;
 	// Triangles to draw of the meshes whose zapped triangles a render hides, by shape name, as they were
 	std::map<std::string, std::vector<Triangle>> zapHidden;
 
@@ -671,9 +678,47 @@ McpToolResult RenderView(OutfitStudioMcp& mcp, const json& args) {
 		std::string label;
 		std::map<std::string, float> values;
 		std::string pose;
+		float time = -1.0f; // of the simulation
 	};
 	std::vector<Variant> variants;
-	if (const json* list = McpArgs::Find(args, "variants")) {
+
+	// Physics: the variants are moments of one simulation
+	std::unique_ptr<McpPhysicsRun> physics;
+	const float physicsTick = 1.0f / 60.0f;
+	float physicsTime = 0.0f;
+	if (const json* sim = McpArgs::Find(args, "physics")) {
+		if (!sim->is_object())
+			McpArgs::Wrong("physics", "an object with motions");
+		if (McpArgs::Has(args, "variants"))
+			throw McpToolError("physics and variants can't be used together.");
+		restore.pose.emplace(mcp);
+		restore.pose->Set("none");
+		const std::string xml = McpArgs::String(*sim, "xml", "");
+		physics = std::make_unique<McpPhysicsRun>(mcp, xml.empty() ? "" : McpFilePath(xml));
+		if (physics->systems == 0)
+			throw McpToolError("Nothing to simulate: no physics XML is linked or found (pass xml in physics), or physics isn't available in this build.");
+		physics->LoadMotions(McpArgs::Strings(*sim, "motions"), *sim);
+		const int frames = std::clamp(McpArgs::Int(*sim, "frames", 3), 1, 12);
+		const std::vector<std::string> only = McpArgs::Strings(*sim, "show");
+		for (auto& segment : physics->script.Segments()) {
+			if (!only.empty() && std::find(only.begin(), only.end(), segment.name) == only.end())
+				continue;
+			for (int i = 0; i < frames; i++) {
+				Variant v;
+				v.time = segment.start + segment.duration * (float(i) + 0.75f) / float(frames);
+				v.label = segment.name + wxString::Format(" %.1fs", v.time - segment.start).ToStdString();
+				variants.push_back(v);
+			}
+		}
+		if (variants.empty())
+			throw McpToolError("None of the motions in physics.show is in its motions.");
+		project.bPose = true;
+		physics->script.Start(mcp.Skeleton(), physics->controller);
+		restore.physicsPose = project.physicsPose;
+		restore.physicsShown = true;
+		project.physicsPose = &physics->controller.PoseOverrides();
+	}
+	else if (const json* list = McpArgs::Find(args, "variants")) {
 		if (!list->is_array() || list->empty())
 			McpArgs::Wrong("variants", "a list of {label, sliderValues, pose}");
 		for (auto& item : *list) {
@@ -724,7 +769,7 @@ McpToolResult RenderView(OutfitStudioMcp& mcp, const json& args) {
 	std::vector<wxImage> images;
 	std::vector<std::string> labels;
 	for (auto& variant : variants) {
-		if (!variant.values.empty() || variants.size() > 1) {
+		if (!physics && (!variant.values.empty() || variants.size() > 1)) {
 			std::map<std::string, float> values = baseValues;
 			for (auto& value : variant.values) {
 				if (!project.ValidSlider(value.first))
@@ -734,7 +779,15 @@ McpToolResult RenderView(OutfitStudioMcp& mcp, const json& args) {
 			mcp.Apply(mcp.Ops().SetSliderValues(values));
 		}
 
-		if (!variant.pose.empty()) {
+		if (physics) {
+			while (physicsTime < variant.time) {
+				physics->script.Advance(physicsTick, mcp.Skeleton(), physics->controller);
+				physics->controller.Tick(physicsTick);
+				physicsTime += physicsTick;
+			}
+			session->ApplyRefresh(RefreshFlags::Pose | RefreshFlags::Meshes);
+		}
+		else if (!variant.pose.empty()) {
 			if (!restore.pose)
 				restore.pose.emplace(mcp);
 			restore.pose->Set(variant.pose);
@@ -1121,6 +1174,17 @@ void AddViewTools(OutfitStudioMcp& mcp) {
 		 {{"anyOf", {{{"type", "boolean"}}, {{"type", "array"}, {"items", {{"type", "string"}}}}}},
 		  {"description", "Hide what zap sliders remove, the way BodySlide builds the outfit: true for the zaps BodySlide turns on by default, "
 						  "or a list of zap sliders. The window only shows zaps this way in the images. Default false."}}},
+		{"physics",
+		 {{"type", "object"},
+		  {"properties",
+		   {{"motions", McpPhysicsRun::MotionsSchema()},
+			{"show", McpStringList("Only make images of these motions, the others just run. Default all.")},
+			{"frames", McpProp("integer", "Images per motion, spread over it. Default 3.")},
+			{"xml", McpProp("string", "Physics XML for every shape, instead of the links of the NIFs")},
+			{"animations", McpPhysicsRun::AnimationsSchema()}}},
+		  {"description",
+		   "Simulate the SMP physics of the loaded shapes while the character moves and render moments of it, like variants (with grid: a row per moment). "
+		   "Load the head and body colliders too, and leave them out of the images with show. simulate_physics with the same motions gives the numbers."}}},
 		{"orbit", OrbitSchema},
 		{"skeleton",
 		 {{"anyOf",

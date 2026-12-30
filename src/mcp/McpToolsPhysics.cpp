@@ -5,18 +5,23 @@ See the included LICENSE file
 
 #include "OutfitStudioMcp.h"
 #include "McpHelpers.h"
+#include "McpPhysicsRun.h"
 #include "components/Anim.h"
 #include "components/MeshAnalysis.h"
 #include "components/PhysicsChains.h"
+#include "files/GameDataStream.h"
 #include "physics/Controller.h"
 #include "project/ProjectOperations.h"
 #include "project/StudioSession.h"
 
 #include <tinyxml2.h>
+#include <wx/filename.h>
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <queue>
 #include <set>
@@ -852,40 +857,74 @@ McpToolResult WritePhysicsXml(OutfitStudioMcp& mcp, const json& args) {
 	return result;
 }
 
-McpToolResult SimulatePhysics(OutfitStudioMcp& mcp, const json& args) {
+// What simulate_physics does with motions: plays them and reports how the bones and the mesh behave in each
+McpToolResult SimulateMotions(OutfitStudioMcp& mcp, const json& args, McpPhysicsRun& run) {
 	OutfitProject& project = mcp.Project();
+	run.LoadMotions(McpArgs::Strings(args, "motions"), args);
+
+	Physics::MotionTestInput input;
+	input.nif = project.GetWorkNif();
+	input.anim = project.GetWorkAnim();
+	input.fps = std::clamp(McpArgs::Float(args, "fps", 60.0f), 20.0f, 240.0f);
+	input.verts = run.verts;
+	const std::vector<std::string> colliders = McpArgs::Strings(args, "colliders");
+	for (auto& name : colliders)
+		input.colliders.push_back(mcp.Shape(name));
+	for (auto& name : run.controller.AffectedShapes())
+		input.shapes.push_back(mcp.Shape(name));
+
+	json report = Physics::RunMotionTest(run.controller, run.script, input);
+
+	McpToolResult result;
+	result.data["fps"] = report["fps"];
+	result.data["motions"] = report["motions"];
+	result.data["stretchedBetween"] = report["stretchedBetween"];
+
+	// The bones that shake the most come first, after those the simulation lost
+	std::vector<std::pair<double, std::string>> order;
+	for (auto& bone : report["bones"].items()) {
+		double worst = 0.0;
+		for (auto& m : bone.value()["motions"])
+			worst = std::max(worst, m["chatter"].get<double>());
+		if (bone.value().contains("invalid"))
+			worst = std::numeric_limits<double>::infinity();
+		order.emplace_back(worst, bone.key());
+	}
+	std::sort(order.rbegin(), order.rend());
+	json bones = json::array();
+	const size_t limit = size_t(std::max(1, McpArgs::Int(args, "maxBones", 40)));
+	for (size_t i = 0; i < order.size() && i < limit; i++) {
+		json bone = {{"bone", order[i].second}};
+		bone.update(report["bones"][order[i].second]);
+		bones.push_back(bone);
+	}
+	result.data["simulatedBones"] = order.size();
+	result.data["bones"] = bones;
+	return result;
+}
+
+McpToolResult SimulatePhysics(OutfitStudioMcp& mcp, const json& args) {
 	AnimSkeleton& skeleton = mcp.Skeleton();
 
 	const std::string xmlOverride = McpArgs::String(args, "xml", "");
-	std::string xmlPath = xmlOverride.empty() ? "" : McpFilePath(xmlOverride);
-	Physics::XmlStreamResolver resolver;
-	if (!xmlPath.empty())
-		resolver = [xmlPath](const std::string&) -> std::unique_ptr<std::istream> {
-			auto stream = std::make_unique<std::ifstream>(xmlPath, std::ios::binary);
-			if (!*stream)
-				return nullptr;
-			return stream;
-		};
-	else
-		resolver = [&project](const std::string& link) { return project.GetPhysicsXmlStream(link); };
-
-	// Links of the shapes; with xml given, every outfit shape is linked to it
-	Physics::ShapePhysicsFileMap links = project.shapePhysicsFiles;
-	if (!xmlPath.empty())
-		for (auto* shape : project.GetWorkNif()->GetShapes())
-			links[shape->name.get()] = {xmlPath};
-
 	McpPoseScope pose(mcp);
 	pose.Set("none");
 
-	Physics::Controller controller;
-	std::vector<std::string> warnings;
-	size_t systems = controller.BuildFromNif(project.GetWorkNif(), project.GetWorkAnim(), resolver, links, warnings);
+	McpPhysicsRun run(mcp, xmlOverride.empty() ? "" : McpFilePath(xmlOverride));
+	Physics::Controller& controller = run.controller;
+	if (run.systems > 0 && !McpArgs::Strings(args, "motions").empty()) {
+		McpToolResult motions = SimulateMotions(mcp, args, run);
+		motions.data["systems"] = run.systems;
+		if (!run.warnings.empty())
+			motions.data["warnings"] = run.warnings;
+		return motions;
+	}
+
 	McpToolResult result;
-	result.data["systems"] = systems;
-	if (!warnings.empty())
-		result.data["warnings"] = warnings;
-	if (systems == 0) {
+	result.data["systems"] = run.systems;
+	if (!run.warnings.empty())
+		result.data["warnings"] = run.warnings;
+	if (run.systems == 0) {
 		result.data["hint"] = "Nothing to simulate: no physics XML is linked or found (pass xml), or physics isn't available in this build.";
 		return result;
 	}
@@ -1078,6 +1117,130 @@ McpToolResult SimulatePhysics(OutfitStudioMcp& mcp, const json& args) {
 
 } // namespace
 
+McpPhysicsRun::McpPhysicsRun(OutfitStudioMcp& inMcp, const std::string& xmlPath)
+	: mcp(inMcp) {
+	OutfitProject& project = mcp.Project();
+	Physics::XmlStreamResolver resolver;
+	if (!xmlPath.empty())
+		resolver = [xmlPath](const std::string&) -> std::unique_ptr<std::istream> {
+			auto stream = std::make_unique<std::ifstream>(std::filesystem::u8path(xmlPath), std::ios::binary);
+			if (!*stream)
+				return nullptr;
+			return stream;
+		};
+	else
+		resolver = [&project](const std::string& link) { return project.GetPhysicsXmlStream(link); };
+
+	// Links of the shapes; with a file given, every outfit shape is linked to it
+	Physics::ShapePhysicsFileMap links = project.shapePhysicsFiles;
+	if (!xmlPath.empty())
+		for (auto* shape : project.GetWorkNif()->GetShapes())
+			links[shape->name.get()] = {xmlPath};
+
+	// Simulate with the settings the game is played with: FSMP's own, then the ones changed in its menu on top
+	Physics::WorldSettings settings;
+	for (const char* file : {"configs.json", "userConfigs.json"}) {
+		const std::string settingsPath = GameDataStream::FindAssetPath(std::string("SKSE/Plugins/hdtSkinnedMeshConfigs/") + file);
+		if (auto stream = GameDataStream::OpenLoose(settingsPath)) {
+			std::ostringstream text;
+			text << stream->rdbuf();
+			Physics::ReadWorldSettings(text.str(), settings);
+		}
+	}
+	controller.SetWorldSettings(settings);
+
+	// With a file given, the links in the NIF would simulate a second copy of the shapes with it
+	systems = controller.BuildFromNif(project.GetWorkNif(), project.GetWorkAnim(), resolver, links, warnings, !xmlPath.empty());
+
+	// The systems are built from the shapes of the NIF, without the sliders
+	for (auto* shape : project.GetWorkNif()->GetShapes()) {
+		std::vector<Vector3>& morphed = verts[shape->name.get()];
+		project.GetMorphedVerts(shape, morphed);
+		controller.SetShapeVertices(shape->name.get(), morphed);
+	}
+}
+
+McpPhysicsRun::~McpPhysicsRun() = default;
+
+void McpPhysicsRun::LoadMotions(const std::vector<std::string>& motions, const json& args) {
+	for (auto& motion : motions)
+		if (!Physics::MotionScript::IsMotion(motion))
+			throw McpToolError("There is no motion '" + motion + "'.");
+
+	std::string skeletonHkx;
+	wxString skeletonError;
+	if (!PoseDataCollection::FindReferenceSkeletonHkx(skeletonHkx, skeletonError))
+		throw McpToolError(std::string(skeletonError.ToUTF8()));
+
+	std::map<std::string, std::string> given;
+	if (const json* list = McpArgs::Find(args, "animations")) {
+		if (!list->is_object())
+			McpArgs::Wrong("animations", "an object of HKX files by motion name");
+		for (auto& item : list->items()) {
+			if (!item.value().is_string() || !Physics::MotionScript::IsMotion(item.key()))
+				McpArgs::Wrong("animations", "an object of HKX files by motion name");
+			given[item.key()] = McpFilePath(item.value().get<std::string>());
+		}
+	}
+
+	// Animations in an archive are read through a temporary file
+	std::vector<std::string> temporary;
+	auto gameFile = [&](const std::string& motion) -> std::string {
+		const std::string relative = Physics::MotionScript::DefaultAnimation(motion);
+		if (relative.empty())
+			return "";
+		const std::string loose = GameDataStream::FindAssetPath(relative);
+		if (wxFileName::FileExists(wxString::FromUTF8(loose)))
+			return loose;
+		auto stream = GameDataStream::OpenArchive(relative);
+		if (!stream)
+			return "";
+		const std::string file = std::string(wxFileName::CreateTempFileName("bsosanim").ToUTF8());
+		std::ofstream out(std::filesystem::u8path(file), std::ios::binary);
+		out << stream->rdbuf();
+		temporary.push_back(file);
+		return file;
+	};
+
+	std::map<std::string, std::string> files;
+	std::vector<std::string> needed = motions;
+	needed.push_back("idle"); // the pose of the motions without an animation
+	std::string missing;
+	for (auto& motion : needed) {
+		if (files.count(motion))
+			continue;
+		const std::string file = given.count(motion) ? given[motion] : gameFile(motion);
+		if (!file.empty())
+			files[motion] = file;
+		else if (!Physics::MotionScript::DefaultAnimation(motion).empty() && std::find(motions.begin(), motions.end(), motion) != motions.end())
+			missing = motion;
+	}
+
+	std::string error;
+	const bool built = missing.empty() && script.Build(motions, files, skeletonHkx, error);
+	for (auto& file : temporary)
+		wxRemoveFile(wxString::FromUTF8(file));
+	if (!missing.empty())
+		throw McpToolError("The animation of '" + missing + "' isn't in the game data folder or the loaded archives. Give an HKX file in animations.");
+	if (!built)
+		throw McpToolError(error);
+}
+
+json McpPhysicsRun::MotionsSchema() {
+	json names = json::array();
+	for (auto& name : Physics::MotionScript::MotionNames())
+		names.push_back(name);
+	return {{"type", "array"},
+			{"items", {{"type", "string"}, {"enum", names}}},
+			{"description",
+			 "What the character does, one after the other: rest, idle, head (looks around and up and down with the body still), turn, shake (turns back and "
+			 "forth), walk, run, sprint, sneak (with the game's animation and speed, stopping at the end), jump, wind. Start with rest, so the hair settles first."}};
+}
+
+json McpPhysicsRun::AnimationsSchema() {
+	return McpProp("object", "HKX files by motion name, e.g. {\"run\": \"D:\\\\run.hkx\"}, instead of the game's animations. idle is also the pose of the motions without an animation.");
+}
+
 void AddPhysicsTools(OutfitStudioMcp& mcp) {
 	McpTool chains;
 	chains.name = "make_physics_chains";
@@ -1176,10 +1339,20 @@ void AddPhysicsTools(OutfitStudioMcp& mcp) {
 		"at rest (jitter: how much its velocity changes from frame to frame, summed over the last second of the first "
 		"settle; jitters: e.g. resting inside a collider's margin; swingAfter: path length in the last second after the "
 		"motion, still swinging). xml "
-		"simulates every shape with that file instead of the linked ones. Changes nothing.";
+		"simulates every shape with that file instead of the linked ones. With motions it plays those instead of the "
+		"turning, with the game's animations, and reports per motion how each bone behaves relative to the head: swing "
+		"(degrees), chatter (amplitude of tick-to-tick shaking), contact and flicker (share of the time on a collider, how "
+		"often per second that changes), limit (share of the time at a joint limit), offset (distance from the modeled "
+		"place), turn (most degrees turned from the modeled pose), drift (from where it settled), and of the mesh: stretch "
+		"and maxStretch of its edges and, with colliders, inBody and maxDepth inside them. stretchedBetween names the pairs of bones that pull edges to 1.5 times their "
+		"length and the share of the edges. Changes nothing.";
 	simulate.inputSchema = McpSchema({
 		{"xml", McpProp("string", "Physics XML for every shape, instead of the links of the NIFs")},
-		{"settle", McpProp("number", "Seconds to settle first. Default 2.")},
+		{"motions", McpPhysicsRun::MotionsSchema()},
+		{"animations", McpPhysicsRun::AnimationsSchema()},
+		{"colliders", McpStringList("With motions: shapes the mesh shouldn't go into, e.g. the body collider, for inBody and maxDepth")},
+		{"fps", McpProp("number", "With motions: frame rate of the game, 20 to 240. Below the min-fps of FSMP's configs.json (60) each frame is simulated in several steps. Default 60.")},
+		{"settle", McpProp("number", "Without motions: seconds to settle first. Default 2.")},
 		{"duration", McpProp("number", "Seconds of turning. Default 3.")},
 		{"turnDegrees", McpProp("number", "How far she turns each way. Default 70.")},
 		{"turnPeriod", McpProp("number", "Seconds per turn back and forth. Default 1.2.")},

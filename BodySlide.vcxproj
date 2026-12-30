@@ -785,6 +785,7 @@
     <ClInclude Include="src\physics\NiflyBullet.h" />
     <ClInclude Include="src\physics\Controller.h" />
     <ClInclude Include="src\physics\DebugDraw.h" />
+    <ClInclude Include="src\physics\MotionTest.h" />
     <ClInclude Include="src\physics\SystemBuilder.h" />
     <ClInclude Include="src\physics\hdt\XmlReader.h" />
     <ClInclude Include="src\physics\hdt\hdtAABB.h" />
@@ -915,6 +916,7 @@
     <ClCompile Include="src\components\SliderSetInheritance.cpp" />
     <ClCompile Include="src\physics\Controller.cpp" />
     <ClCompile Include="src\physics\DebugDraw.cpp" />
+    <ClCompile Include="src\physics\MotionTest.cpp" />
     <ClCompile Include="src\physics\SystemBuilder.cpp" />
     <ClCompile Include="src\physics\hdt\XmlReader.cpp" />
     <ClCompile Include="src\physics\hdt\hdtBoneScaleConstraint.cpp" />

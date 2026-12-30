@@ -5,6 +5,11 @@ See the included LICENSE file
 
 #include "Controller.h"
 
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <type_traits>
+
 // The wind direction list is part of the interface both applications build
 // their controls from, so it exists with or without Bullet.
 namespace Physics {
@@ -21,6 +26,45 @@ WindDirection WindDirectionFromIndex(int index) {
 		return WindDirection::Right;
 
 	return directions[index];
+}
+}
+
+namespace Physics {
+bool ReadWorldSettings(const std::string& text, WorldSettings& out) {
+	const auto root = nlohmann::json::parse(text, nullptr, false, true);
+	if (!root.is_object())
+		return false;
+
+	auto read = [&root](const char* section, const char* key, auto& value) {
+		auto s = root.find(section);
+		if (s == root.end() || !s->is_object())
+			return;
+		auto v = s->find(key);
+		if (v == s->end())
+			return;
+		using T = std::decay_t<decltype(value)>;
+		if constexpr (std::is_same_v<T, bool>) {
+			if (v->is_boolean())
+				value = v->template get<bool>();
+		}
+		else if (v->is_number())
+			value = v->template get<T>();
+	};
+
+	read("smp", "clampRotations", out.clampRotations);
+	read("smp", "rotationSpeedLimit", out.rotationSpeedLimit);
+	read("smp", "unclampedResets", out.unclampedResets);
+	read("smp", "unclampedResetAngle", out.unclampedResetAngle);
+	read("solver", "numIterations", out.numIterations);
+	read("solver", "erp", out.erp);
+	read("solver", "min-fps", out.minFps);
+	// The ranges FSMP allows
+	out.rotationSpeedLimit = std::clamp(out.rotationSpeedLimit, 0.0f, 100.0f);
+	out.unclampedResetAngle = std::clamp(out.unclampedResetAngle, 0.0f, 360.0f);
+	out.numIterations = std::clamp(out.numIterations, 4, 128);
+	out.erp = std::clamp(out.erp, 0.01f, 1.0f);
+	out.minFps = std::clamp(out.minFps, 60, 300);
+	return true;
 }
 }
 
@@ -94,10 +138,64 @@ namespace {
 	// default gravity (hdtSkyrimPhysicsWorld.cpp: (0, 0, -9.8 * scaleSkyrim)).
 	class PreviewWorld : public hdt::SkinnedMeshWorld {
 	public:
-		PreviewWorld() { setGravity(btVector3(0, 0, -9.8f * scaleSkyrim)); }
+		PreviewWorld() {
+			setGravity(btVector3(0, 0, -9.8f * scaleSkyrim));
+
+			// The solver setup of SkyrimPhysicsWorld's constructor. Without it contacts are harder than in the
+			// game and resting hair shakes.
+			auto& solver = getSolverInfo();
+			solver.m_friction = 0;
+			solver.m_splitImpulse = true;
+			solver.m_splitImpulsePenetrationThreshold = -0.01f;
+			solver.m_erp2 = 0.15f;
+			solver.m_globalCfm = 0.001f;
+			solver.m_restitutionVelocityThreshold = 0.2f;
+			solver.m_solverMode = SOLVER_SIMD;
+			solver.m_leastSquaresResidualThreshold = 0.0001f;
+			ApplySettings(WorldSettings());
+		}
+
+		void ApplySettings(const WorldSettings& settings) {
+			getSolverInfo().m_numIterations = settings.numIterations;
+			getSolverInfo().m_erp = settings.erp;
+		}
 
 		using hdt::SkinnedMeshWorld::readTransform;
 		using hdt::SkinnedMeshWorld::writeTransform;
+
+		// The contacts of the last solver run while recordContacts is set. SkinnedMeshWorld drops the manifolds
+		// right after solving, so they have to be read here.
+		bool recordContacts = false;
+		std::vector<BoneContact> contacts;
+
+		void solveConstraints(btContactSolverInfo& solverInfo) override {
+			if (recordContacts) {
+				contacts.clear();
+				for (int i = 0; i < m_dispatcher1->getNumManifolds(); ++i) {
+					const btPersistentManifold* manifold = m_dispatcher1->getManifoldByIndexInternal(i);
+					const auto* bone0 = FindBone(manifold->getBody0());
+					const auto* bone1 = FindBone(manifold->getBody1());
+					if (!bone0 || !bone1 || manifold->getNumContacts() == 0)
+						continue;
+					float depth = 0.0f;
+					for (int c = 0; c < manifold->getNumContacts(); ++c)
+						depth = std::max(depth, -float(manifold->getContactPoint(c).getDistance()));
+					if (!bone0->m_rig.isStaticOrKinematicObject())
+						contacts.push_back({bone0->m_name.str(), bone1->m_name.str(), depth});
+					if (!bone1->m_rig.isStaticOrKinematicObject())
+						contacts.push_back({bone1->m_name.str(), bone0->m_name.str(), depth});
+				}
+			}
+			hdt::SkinnedMeshWorld::solveConstraints(solverInfo);
+		}
+
+		const hdt::SkinnedMeshBone* FindBone(const btCollisionObject* body) const {
+			for (auto& system : m_systems)
+				for (auto& bone : system->getBones())
+					if (&bone->m_rig == body)
+						return bone.get();
+			return nullptr;
+		}
 
 		// Ports of SkyrimPhysicsWorld::applyTranslationOffset /
 		// restoreTranslationOffset: recenter all rigid bodies around their
@@ -134,6 +232,13 @@ namespace {
 		}
 	};
 
+	void ApplyRotationSettings(PreviewSystem& system, const WorldSettings& settings) {
+		system.m_clampRotations = settings.clampRotations;
+		system.m_rotationSpeedLimit = settings.rotationSpeedLimit;
+		system.m_unclampedResets = settings.unclampedResets;
+		system.m_unclampedResetAngle = settings.unclampedResetAngle;
+	}
+
 	// One system per distinct XML path, applied to the union of the shapes it
 	// was found on.
 	struct XmlEntry {
@@ -167,7 +272,7 @@ namespace {
 	// captured when each NIF was loaded: Outfit Studio merges the shapes of
 	// every file after the first into one work NIF, dropping the root nodes the
 	// links live on, so those shapes are only covered by that map.
-	std::vector<XmlEntry> CollectPhysicsXmlEntries(nifly::NifFile* nif, const ShapePhysicsFileMap& shapePhysicsFiles) {
+	std::vector<XmlEntry> CollectPhysicsXmlEntries(nifly::NifFile* nif, const ShapePhysicsFileMap& shapePhysicsFiles, bool onlyGivenFiles) {
 		std::vector<XmlEntry> entries;
 		if (!nif)
 			return entries;
@@ -187,11 +292,17 @@ namespace {
 		const auto shapes = nif->GetShapes();
 
 		for (auto* shape : shapes) {
+			if (onlyGivenFiles)
+				break;
+
 			for (const auto& xmlPath : GetPhysicsXmlPaths(nif, shape))
 				addEntry(xmlPath, shape);
 		}
 
 		for (auto* node : nif->GetNodes()) {
+			if (onlyGivenFiles)
+				break;
+
 			const auto xmlPaths = GetPhysicsXmlPaths(nif, node);
 			if (xmlPaths.empty())
 				continue;
@@ -275,6 +386,8 @@ struct Controller::Impl {
 	std::unordered_set<std::string> affectedShapes;
 	DebugVis debugVis;
 	float rootYawRad = 0.0f;
+	btVector3 rootPosition = btVector3(0, 0, 0);
+	WorldSettings settings;
 	// Wall-clock time that has not been simulated yet, kept below one tick
 	float leftoverTime = 0.0f;
 	float windStrength = 0.0f;
@@ -352,13 +465,14 @@ size_t Controller::BuildFromNif(nifly::NifFile* nif,
 									   AnimInfo* anim,
 									   const XmlStreamResolver& resolver,
 									   const ShapePhysicsFileMap& shapePhysicsFiles,
-									   std::vector<std::string>& outWarnings) {
+									   std::vector<std::string>& outWarnings,
+									   bool onlyGivenFiles) {
 	Clear();
 
 	if (!nif || !anim || !resolver)
 		return 0;
 
-	for (auto& entry : CollectPhysicsXmlEntries(nif, shapePhysicsFiles)) {
+	for (auto& entry : CollectPhysicsXmlEntries(nif, shapePhysicsFiles, onlyGivenFiles)) {
 		auto stream = resolver(entry.path);
 		if (!stream) {
 			outWarnings.push_back("physics XML not found: " + entry.path);
@@ -382,6 +496,7 @@ size_t Controller::BuildFromNif(nifly::NifFile* nif,
 			continue;
 
 		system->m_poseOverrides = &impl->poseOverrides;
+		ApplyRotationSettings(*system, impl->settings);
 		impl->world.addSkinnedMeshSystem(system.get());
 		impl->systems.push_back(system);
 
@@ -429,6 +544,7 @@ void Controller::Clear() {
 	impl->poseOverrides.clear();
 	impl->affectedShapes.clear();
 	impl->rootYawRad = 0.0f;
+	impl->rootPosition.setZero();
 	impl->leftoverTime = 0.0f;
 }
 
@@ -483,9 +599,17 @@ void Controller::Step(float dtSeconds) {
 	impl->leftoverTime -= ticks * fixedTimeStep;
 	ticks = std::min(ticks, maxTicksPerStep);
 
+	for (int i = 0; i < ticks; ++i)
+		Tick(fixedTimeStep);
+}
+
+void Controller::Tick(float tickSeconds) {
+	if (!IsActive() || !(tickSeconds > 0.0f))
+		return;
+
 	// Root motion from the accumulated camera yaw: rotate the character about
 	// the world Z axis under a fixed camera.
-	const btTransform rootMotion(btQuaternion(btVector3(0, 0, 1), impl->rootYawRad));
+	const btTransform rootMotion(btQuaternion(btVector3(0, 0, 1), impl->rootYawRad), impl->rootPosition);
 	for (auto& system : impl->systems)
 		system->m_rootMotion = rootMotion;
 
@@ -502,16 +626,71 @@ void Controller::Step(float dtSeconds) {
 	// translation offset -> stepSimulation -> restore offset ->
 	// writeTransform. SkinnedMeshWorld::stepSimulation does not call
 	// readTransform/writeTransform itself.
-	for (int i = 0; i < ticks; ++i) {
-		impl->world.readTransform(fixedTimeStep);
-		// After readTransform, which is what moves the kinematic bones the grab
-		// is pulling against, and before the world recenters itself
-		impl->applyGrabForces();
-		const btVector3 offset = impl->world.applyTranslationOffset();
-		impl->world.stepSimulation(fixedTimeStep, 1, fixedTimeStep);
-		impl->world.restoreTranslationOffset(offset);
-		impl->world.writeTransform();
+	impl->world.readTransform(tickSeconds);
+	// After readTransform, which is what moves the kinematic bones the grab
+	// is pulling against, and before the world recenters itself
+	impl->applyGrabForces();
+	const btVector3 offset = impl->world.applyTranslationOffset();
+	// Below the minimum frame rate the game splits the frame into steps of that length
+	impl->world.stepSimulation(tickSeconds, 1, std::min(tickSeconds, 1.0f / static_cast<float>(impl->settings.minFps)));
+	impl->world.restoreTranslationOffset(offset);
+	impl->world.writeTransform();
+}
+
+void Controller::SetWorldSettings(const WorldSettings& settings) {
+	impl->settings = settings;
+	impl->world.ApplySettings(settings);
+	for (auto& system : impl->systems)
+		ApplyRotationSettings(*system, settings);
+}
+
+void Controller::SetRootMotion(const nifly::Vector3& position, float yawDegrees) {
+	impl->rootPosition = ToBt(position);
+	impl->rootYawRad = yawDegrees * 3.14159265358979323846f / 180.0f;
+}
+
+void Controller::RecordContacts(bool record) {
+	impl->world.recordContacts = record;
+	impl->world.contacts.clear();
+}
+
+const std::vector<BoneContact>& Controller::Contacts() const {
+	return impl->world.contacts;
+}
+
+std::vector<JointAngles> Controller::Joints() const {
+	std::vector<JointAngles> joints;
+	auto add = [&joints](const hdt::Ref<hdt::BoneScaleConstraint>& scaleConstraint) {
+		auto* constraint = dynamic_cast<hdt::Generic6DofConstraint*>(scaleConstraint.get());
+		if (!constraint)
+			return;
+
+		const auto* a = scaleConstraint->m_boneA;
+		const auto* b = scaleConstraint->m_boneB;
+		// The bone of the pair that hangs lower in the skeleton is the one the joint moves
+		const bool aIsLower = !a->m_rig.isStaticOrKinematicObject()
+							  && (b->m_rig.isStaticOrKinematicObject()
+								  || static_cast<const PreviewBone*>(a)->m_depth >= static_cast<const PreviewBone*>(b)->m_depth);
+		JointAngles joint;
+		joint.bone = (aIsLower ? a : b)->m_name.str();
+		joint.parent = (aIsLower ? b : a)->m_name.str();
+		for (int i = 0; i < 3; i++) {
+			const btRotationalLimitMotor2* motor = constraint->getRotationalLimitMotor(i);
+			joint.angle[i] = constraint->getAngle(i);
+			joint.lower[i] = motor->m_loLimit;
+			joint.upper[i] = motor->m_hiLimit;
+		}
+		joints.push_back(joint);
+	};
+
+	for (auto& system : impl->systems) {
+		for (auto& constraint : system->constraints())
+			add(constraint);
+		for (auto& group : system->constraintGroups())
+			for (auto& constraint : group->m_constraints)
+				add(constraint);
 	}
+	return joints;
 }
 
 void Controller::InjectCameraYaw(float deltaDegrees) {
@@ -668,7 +847,7 @@ struct Controller::Impl {};
 Controller::Controller() = default;
 Controller::~Controller() = default;
 
-size_t Controller::BuildFromNif(nifly::NifFile*, AnimInfo*, const XmlStreamResolver&, const ShapePhysicsFileMap&, std::vector<std::string>&) {
+size_t Controller::BuildFromNif(nifly::NifFile*, AnimInfo*, const XmlStreamResolver&, const ShapePhysicsFileMap&, std::vector<std::string>&, bool) {
 	return 0;
 }
 
@@ -682,6 +861,20 @@ void Controller::SetShapeVertices(const std::string&, const std::vector<nifly::V
 
 void Controller::ResetDynamics() {}
 void Controller::Step(float) {}
+void Controller::Tick(float) {}
+void Controller::SetWorldSettings(const WorldSettings&) {}
+void Controller::SetRootMotion(const nifly::Vector3&, float) {}
+void Controller::RecordContacts(bool) {}
+
+const std::vector<BoneContact>& Controller::Contacts() const {
+	static const std::vector<BoneContact> empty;
+	return empty;
+}
+
+std::vector<JointAngles> Controller::Joints() const {
+	return {};
+}
+
 void Controller::InjectCameraYaw(float) {}
 void Controller::SetWindStrength(float) {}
 void Controller::SetWindDirection(WindDirection) {}
