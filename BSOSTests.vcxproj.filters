@@ -227,6 +227,9 @@
     <ClCompile Include="src\physics\DebugDraw.cpp">
       <Filter>Physics</Filter>
     </ClCompile>
+    <ClCompile Include="src\physics\MotionTest.cpp">
+      <Filter>Physics</Filter>
+    </ClCompile>
     <ClCompile Include="src\physics\SystemBuilder.cpp">
       <Filter>Physics</Filter>
     </ClCompile>
@@ -396,6 +399,9 @@
       <Filter>Tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\PhysicsChainsTest.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\PhysicsWorldSettingsTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\PhysicsXmlFileTest.cpp">

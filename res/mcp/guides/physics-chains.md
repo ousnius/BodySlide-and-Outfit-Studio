@@ -72,6 +72,7 @@ Keep a template with a profile per kind of part and pick per chain:
 ## Other files of the same hair
 
 - **Copies with the same vertices** (a hairline or alpha-test copy, a second LOD): `set_reference_shape` on the rigged shape, `transfer_weights`, `set_reference_shape` with `unset`.
+- **Meshes bound to a head at another place** (Bad Bones warnings): bones added at the mesh's own coordinates end up off by the same distance in the game. Their place is the head's global transform times its skin-to-bone.
 - **Similar meshes** (a variant for another race or head): `copy_bone_weights` from the rigged shape. Check strands the copy misses (thin braids far from the reference): weight those along their own length on the matching chain's bones. Put every shape's name in `perVertexShapes`, also those in other files.
 - **Accessories** that hang with one hair go into that hair's chains and XML; accessories shared by several hairs keep their own.
 - **Wigs (Skyrim armor):** the armor addons of one armor that use the same body slot show only one mesh, so accessories of a wig go into the wig's mesh, and the mesh links one XML that has all its moving parts. Wig meshes don't use the head part's dynamic shape type. The inventory or ground mesh has no skinning and no physics link.
@@ -85,6 +86,14 @@ Keep a template with a profile per kind of part and pick per chain:
 - `sags`: hangs far off its pose. Some sag is normal, hand-made rigs settle a few units lower too.
 - `doesNotReturn`: settles somewhere else after the motion; caught on a collider or tangled. Long heavy chains often settle elsewhere in the simulation and are fine in game.
 - `jitters`: keeps shaking at rest (`jitter`, the frame-to-frame change of its velocity). The simulation's contacts shake more than the game's, so compare against a rig that is known to be fine instead of trusting the flag alone. `swingAfter` is still swinging after the motion (little damping).
+
+With `motions` it plays what a character does instead (`["rest", "head", "turn", "run", "walk", "rest"]`), with the game's animations and FSMP settings, and measures each motion. `head` matters most: only there the hair moves against the shoulders. What the numbers point to, best compared with a rig that is known to be fine:
+
+- `chatter` (shaking) mostly comes from the body collider's margin: a smaller margin in the hair's XML calms it, stiffness and damping hardly do. Hair that only touches the shoulders can be better off without the body collider.
+- `stretch` comes from the weights, not the XML. `stretchedBetween` names the bones: two chains (give each connected lock one mix of chains instead of splitting it), head and chain (a longer transition), spine and chain (no spine weights beside moving hair).
+- `limit` near 1 with little `swing`: the joints hold the hair, widen their limits. `turn` above about 150: the end flips over, the limits add up over the joints of a long chain, so give long chains less per joint.
+
+`render_view` with `physics` shows moments of the same motions. Look at them too: hair that flips or splits into stripes can have good numbers.
 
 The tool only checks the mechanics. Ask the user to look at the hair in game.
 

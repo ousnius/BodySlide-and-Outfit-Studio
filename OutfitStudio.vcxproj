@@ -867,6 +867,7 @@
     <ClInclude Include="src\physics\NiflyBullet.h" />
     <ClInclude Include="src\physics\Controller.h" />
     <ClInclude Include="src\physics\DebugDraw.h" />
+    <ClInclude Include="src\physics\MotionTest.h" />
     <ClInclude Include="src\physics\PumpClock.h" />
     <ClInclude Include="src\physics\SystemBuilder.h" />
     <ClInclude Include="src\physics\hdt\XmlReader.h" />
@@ -926,6 +927,7 @@
     <ClInclude Include="src\ui\outfitstudio\AddProjectDialog.h" />
     <ClInclude Include="src\mcp\McpArgs.h" />
     <ClInclude Include="src\mcp\McpHelpers.h" />
+    <ClInclude Include="src\mcp\McpPhysicsRun.h" />
     <ClInclude Include="src\mcp\McpProtocol.h" />
     <ClInclude Include="src\mcp\McpServer.h" />
     <ClInclude Include="src\mcp\McpSnapshots.h" />
@@ -1046,6 +1048,7 @@
     <ClCompile Include="src\files\HkxFile.cpp" />
     <ClCompile Include="src\physics\Controller.cpp" />
     <ClCompile Include="src\physics\DebugDraw.cpp" />
+    <ClCompile Include="src\physics\MotionTest.cpp" />
     <ClCompile Include="src\physics\SystemBuilder.cpp" />
     <ClCompile Include="src\physics\hdt\XmlReader.cpp" />
     <ClCompile Include="src\physics\hdt\hdtBoneScaleConstraint.cpp" />

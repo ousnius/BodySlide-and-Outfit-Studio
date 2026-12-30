@@ -468,6 +468,7 @@ target_link_libraries(bsos_render PUBLIC bsos_core ${BSOS_OPENGL_LIBRARIES} ${BS
 set(BSOS_PHYSICS_SOURCES
 	src/physics/Controller.cpp
 	src/physics/DebugDraw.cpp
+	src/physics/MotionTest.cpp
 	src/physics/SystemBuilder.cpp
 	src/physics/hdt/XmlReader.cpp
 	src/physics/hdt/hdtBoneScaleConstraint.cpp
@@ -667,6 +668,7 @@ if(BSOS_BUILD_TESTS)
 		tests/MeshRefineTest.cpp
 		tests/OutfitProjectTest.cpp
 		tests/PhysicsChainsTest.cpp
+		tests/PhysicsWorldSettingsTest.cpp
 		tests/PhysicsXmlFileTest.cpp
 		tests/PoseDataJsonTest.cpp
 		tests/PoseFitTest.cpp

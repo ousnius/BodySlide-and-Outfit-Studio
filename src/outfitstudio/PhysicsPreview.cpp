@@ -344,6 +344,11 @@ void PhysicsPreview::UpdateState() {
 	const bool playing = frame.animation->IsPlaying();
 	const bool desired = cbPhysics && cbPhysics->IsChecked() && project && (project->bPose || playing);
 
+	// While stopped, someone else shows a simulation of their own (the MCP tools'
+	// renders), which starting the preview would replace
+	if (desired && !running && project->physicsPose)
+		return;
+
 	if (desired && !running) {
 		if (!controller)
 			controller = std::make_unique<Physics::Controller>();

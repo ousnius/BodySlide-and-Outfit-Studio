@@ -273,6 +273,7 @@
     <ClCompile Include="src\mcp\OutfitStudioMcp.cpp" />
     <ClCompile Include="src\physics\Controller.cpp" />
     <ClCompile Include="src\physics\DebugDraw.cpp" />
+    <ClCompile Include="src\physics\MotionTest.cpp" />
     <ClCompile Include="src\physics\SystemBuilder.cpp" />
     <ClCompile Include="src\physics\hdt\XmlReader.cpp" />
     <ClCompile Include="src\physics\hdt\hdtBoneScaleConstraint.cpp" />
@@ -338,6 +339,7 @@
     <ClCompile Include="tests\MeshRefineTest.cpp" />
     <ClCompile Include="tests\OutfitProjectTest.cpp" />
     <ClCompile Include="tests\PhysicsChainsTest.cpp" />
+    <ClCompile Include="tests\PhysicsWorldSettingsTest.cpp" />
     <ClCompile Include="tests\PhysicsXmlFileTest.cpp" />
     <ClCompile Include="tests\PoseDataJsonTest.cpp" />
     <ClCompile Include="tests\SFMorphFileTest.cpp" />
