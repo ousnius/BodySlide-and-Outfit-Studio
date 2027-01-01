@@ -821,63 +821,61 @@ std::vector<bool> OutfitProject::CalculateAsymmetricTriangleVertexMask(NiShape* 
 	SymmetricVertices symverts;
 	MatchSymmetricVertices(shape, weldVerts, symverts);
 
-	// Create welded-vertex set for every vertex
-	std::vector<std::vector<int>> weldSets(verts.size());
+	// Welded vertices are at the same position, so triangles are compared by
+	// the least welded vertex of each corner.  That way, it isn't necessary
+	// to combine all vertices of the weld sets.
+	std::vector<int> least(verts.size());
 	for (int i = 0; i < static_cast<int>(verts.size()); ++i)
-		Mesh::GetWeldSet(weldVerts, i, weldSets[i]);
+		least[i] = Mesh::LeastWeldedVertexIndex(weldVerts, i);
 
-	// Create mirror vertex map
+	// Create mirror vertex map for the least welded vertices
 	std::vector<int> mVerts(verts.size(), -1);
 	for (const auto& mp : symverts.matches) {
-		for (int vi : weldSets[mp.first])
-			mVerts[vi] = mp.second;
-		for (int vi : weldSets[mp.second])
-			mVerts[vi] = mp.first;
+		mVerts[mp.first] = mp.second;
+		mVerts[mp.second] = mp.first;
 	}
 
-	// Create set of Triangles so we can quickly check if a triangle exists
-	std::unordered_set<Triangle> triSet;
-	for (Triangle t : tris) {
-		t.rot();
-		triSet.insert(t);
+	// Create set of triangles so we can quickly check if a triangle exists.
+	// Each triangle is added starting with each of its corners.  Rotations
+	// that rot() doesn't consider equal (only possible if a triangle uses
+	// the same vertex twice) are left out.
+	auto triKey = [](int p1, int p2, int p3) {
+		return (static_cast<uint64_t>(p1) << 32) | (static_cast<uint64_t>(p2) << 16) | static_cast<uint64_t>(p3);
+	};
+	std::unordered_set<uint64_t> triSet;
+	triSet.reserve(tris.size() * 3);
+	for (const Triangle& t : tris) {
+		Triangle rotated = t;
+		rotated.rot();
+		for (const Triangle& start : {t, Triangle(t.p2, t.p3, t.p1), Triangle(t.p3, t.p1, t.p2)}) {
+			Triangle startRotated = start;
+			startRotated.rot();
+			if (startRotated == rotated)
+				triSet.insert(triKey(least[start.p1], least[start.p2], least[start.p3]));
+		}
 	}
 
 	// Main loop through triangles
-	std::vector<bool> mask(verts.size(), false);
+	std::vector<bool> badPositions(verts.size(), false);
 	for (const Triangle& t : tris) {
 		// m1, m2, m3: mirror of each of the triangle's points.  Note that
 		// p2 and p3 are swapped, as we flip orientation when mirroring.
-		int m1 = mVerts[t.p1];
-		int m2 = mVerts[t.p3];
-		int m3 = mVerts[t.p2];
-		bool bad = false;
+		int m1 = mVerts[least[t.p1]];
+		int m2 = mVerts[least[t.p3]];
+		int m3 = mVerts[least[t.p2]];
 		// If any of m1, m2, or m3 is negative, that means the point does
 		// not have a mirror match.
-		if (m1 < 0 || m2 < 0 || m3 < 0)
-			bad = true;
-		if (!bad) {
-			// Search through the weld sets for our three mirror points,
-			// looking for a mirror triangle.
-			bool gotmatch = false;
-			for (int wm1 : weldSets[m1])
-			for (int wm2 : weldSets[m2])
-			for (int wm3 : weldSets[m3]) {
-				Triangle mt(wm1, wm2, wm3);
-				mt.rot();
-				if (triSet.count(mt))
-					gotmatch = true;
-			}
-			bad = !gotmatch;
-		}
-		if (bad) {
+		if (m1 < 0 || m2 < 0 || m3 < 0 || !triSet.count(triKey(m1, m2, m3))) {
 			// We've found a triangle that does not have a mirror.
-			for (int i : weldSets[t.p1])
-				mask[i] = true;
-			for (int i : weldSets[t.p2])
-				mask[i] = true;
-			for (int i : weldSets[t.p3])
-				mask[i] = true;
+			badPositions[least[t.p1]] = true;
+			badPositions[least[t.p2]] = true;
+			badPositions[least[t.p3]] = true;
 		}
 	}
+
+	// All vertices at the corners of those triangles are in the mask
+	std::vector<bool> mask(verts.size(), false);
+	for (size_t i = 0; i < verts.size(); ++i)
+		mask[i] = badPositions[least[i]];
 	return mask;
 }

@@ -1334,6 +1334,100 @@ TEST_CASE("The average asymmetry of a huge weld group counts the value most vert
 	CHECK(checked == 1);
 }
 
+namespace {
+// The definition of CalculateAsymmetricTriangleVertexMask: looks for a mirrored triangle with all combinations
+// of the vertices welded to the three mirrored corners
+std::vector<bool> AsymmetricTrianglesByCombinations(WeldFixture& f) {
+	SymmetricVertices symverts;
+	f.project.MatchSymmetricVertices(f.shape, f.mesh->weldVerts, symverts);
+	std::vector<std::vector<int>> welds(f.verts.size());
+	for (size_t i = 0; i < welds.size(); i++)
+		f.mesh->GetWeldSet(static_cast<int>(i), welds[i]);
+	std::vector<int> mirror(f.verts.size(), -1);
+	for (auto& match : symverts.matches) {
+		for (int p : welds[match.first])
+			mirror[p] = match.second;
+		for (int p : welds[match.second])
+			mirror[p] = match.first;
+	}
+
+	std::vector<Triangle> tris;
+	f.shape->GetTriangles(tris);
+	std::set<std::tuple<int, int, int>> existing;
+	for (Triangle t : tris) {
+		t.rot();
+		existing.insert({t.p1, t.p2, t.p3});
+	}
+
+	std::vector<bool> mask(f.verts.size(), false);
+	for (auto& t : tris) {
+		const int m1 = mirror[t.p1], m2 = mirror[t.p3], m3 = mirror[t.p2];
+		bool found = false;
+		if (m1 >= 0 && m2 >= 0 && m3 >= 0) {
+			for (int w1 : welds[m1]) {
+				for (int w2 : welds[m2]) {
+					for (int w3 : welds[m3]) {
+						Triangle mirrored(static_cast<uint16_t>(w1), static_cast<uint16_t>(w2), static_cast<uint16_t>(w3));
+						mirrored.rot();
+						found = found || existing.count({mirrored.p1, mirrored.p2, mirrored.p3}) > 0;
+					}
+				}
+			}
+		}
+		if (!found)
+			for (int corner : {t.p1, t.p2, t.p3})
+				for (int p : welds[corner])
+					mask[p] = true;
+	}
+	return mask;
+}
+} // namespace
+
+TEST_CASE("Triangles without a mirrored one match comparing all welded vertices", "[OutfitProject][welds]") {
+	std::vector<Vector3> verts;
+	std::vector<Triangle> tris;
+	const int collapsedRows = GENERATE(0, 1, 3);
+	MakeMirroredStrips(4, 6, collapsedRows, verts, tris);
+
+	// The diagonals of the two sides aren't mirrored, so flip the quads of one side to match, except for a few
+	const bool mirrored = GENERATE(true, false);
+	if (mirrored) {
+		for (size_t t = 0; t < tris.size() / 2; t += 2) {
+			if (t == 14)
+				continue;
+			const uint16_t v = tris[t].p1;
+			tris[t] = Triangle(v, static_cast<uint16_t>(v + 1), static_cast<uint16_t>(v + 3));
+			tris[t + 1] = Triangle(v, static_cast<uint16_t>(v + 3), static_cast<uint16_t>(v + 2));
+		}
+	}
+	// One that uses the same vertex twice
+	tris.emplace_back(static_cast<uint16_t>(8), static_cast<uint16_t>(8), static_cast<uint16_t>(9));
+
+	WeldFixture f(verts, tris);
+	const std::vector<bool> mask = f.project.CalculateAsymmetricTriangleVertexMask(f.shape, f.mesh->weldVerts);
+	CHECK(mask == AsymmetricTrianglesByCombinations(f));
+	CHECK(std::count(mask.begin(), mask.end(), true) > 0);
+	if (mirrored)
+		CHECK(std::count(mask.begin(), mask.end(), false) > 0);
+}
+
+TEST_CASE("Triangles with thousands of vertices at one point are checked for mirrored ones", "[OutfitProject][welds]") {
+	std::vector<Vector3> verts;
+	std::vector<Triangle> tris;
+	MakeMirroredStrips(170, 25, 18, verts, tris);
+	WeldFixture f(verts, tris);
+
+	// Combining three weld sets of 6120 vertices for each collapsed triangle never ended
+	const std::vector<bool> mask = f.project.CalculateAsymmetricTriangleVertexMask(f.shape, f.mesh->weldVerts);
+	REQUIRE(mask.size() == verts.size());
+
+	// Welded vertices are all in the mask or none of them
+	size_t split = 0;
+	for (size_t i = 0; i < mask.size(); i++)
+		split += mask[i] != mask[f.mesh->LeastWeldedVertexIndex(static_cast<int>(i))] ? 1 : 0;
+	CHECK(split == 0);
+}
+
 TEST_CASE("One different vertex in a huge weld group is an asymmetry", "[OutfitProject][welds]") {
 	std::vector<Vector3> verts;
 	std::vector<Triangle> tris;
