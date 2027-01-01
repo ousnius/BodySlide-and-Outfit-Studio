@@ -32,6 +32,8 @@ public:
 
 	const std::string& Error() const { return error; }
 	const std::vector<std::string>& Bones() const { return bones; }
+	// The bones the simulation moves: declared with a mass above 0
+	const std::vector<std::string>& DynamicBones() const { return dynamicBones; }
 	const std::vector<Shape>& Shapes() const { return shapes; }
 
 	// The shape element with this NIF shape name, case-insensitive. Null when the file doesn't simulate it.
@@ -40,5 +42,6 @@ public:
 private:
 	std::string error;
 	std::vector<std::string> bones;
+	std::vector<std::string> dynamicBones;
 	std::vector<Shape> shapes;
 };

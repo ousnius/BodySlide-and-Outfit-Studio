@@ -832,6 +832,9 @@
     <ClInclude Include="src\files\PhysicsXmlFile.h">
       <Filter>Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\files\PluginHeadParts.h">
+      <Filter>Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\ResourceLoader.h">
       <Filter>Rendering</Filter>
     </ClInclude>
@@ -2392,6 +2395,9 @@
       <Filter>Files</Filter>
     </ClCompile>
     <ClCompile Include="src\files\PhysicsXmlFile.cpp">
+      <Filter>Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\files\PluginHeadParts.cpp">
       <Filter>Files</Filter>
     </ClCompile>
     <ClCompile Include="src\render\ResourceLoader.cpp">

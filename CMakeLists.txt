@@ -389,6 +389,7 @@ add_library(bsos_core STATIC
 	src/files/MaterialFile.cpp
 	src/files/ObjFile.cpp
 	src/files/PhysicsXmlFile.cpp
+	src/files/PluginHeadParts.cpp
 	src/files/SFLayeredMaterial.cpp
 	src/files/SFMaterialDatabase.cpp
 	src/files/SFMaterialFile.cpp
@@ -672,6 +673,7 @@ if(BSOS_BUILD_TESTS)
 		tests/PhysicsStrandsTest.cpp
 		tests/PhysicsWorldSettingsTest.cpp
 		tests/PhysicsXmlFileTest.cpp
+		tests/PluginHeadPartsTest.cpp
 		tests/PoseDataJsonTest.cpp
 		tests/PoseFitTest.cpp
 		tests/PoseMathTest.cpp

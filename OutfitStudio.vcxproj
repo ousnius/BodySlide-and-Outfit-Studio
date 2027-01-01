@@ -859,6 +859,7 @@
     <ClInclude Include="src\files\EXRImage.h" />
     <ClInclude Include="src\files\ObjFile.h" />
     <ClInclude Include="src\files\PhysicsXmlFile.h" />
+    <ClInclude Include="src\files\PluginHeadParts.h" />
     <ClInclude Include="src\render\ResourceLoader.h" />
     <ClInclude Include="src\render\MeshBuffers.h" />
     <ClInclude Include="src\files\SFMorphFile.h" />
@@ -1043,6 +1044,7 @@
     <ClCompile Include="src\files\EXRImage.cpp" />
     <ClCompile Include="src\files\ObjFile.cpp" />
     <ClCompile Include="src\files\PhysicsXmlFile.cpp" />
+    <ClCompile Include="src\files\PluginHeadParts.cpp" />
     <ClCompile Include="src\render\ResourceLoader.cpp" />
     <ClCompile Include="src\files\SFMorphFile.cpp" />
     <ClCompile Include="src\files\TriFile.cpp" />

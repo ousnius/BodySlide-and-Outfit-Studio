@@ -219,6 +219,7 @@
     <ClInclude Include="lib\nifly\include\Object3d.hpp" />
     <ClInclude Include="src\files\GameDataStream.h" />
     <ClInclude Include="src\files\PhysicsXmlFile.h" />
+    <ClInclude Include="src\files\PluginHeadParts.h" />
     <ClInclude Include="src\files\SFMaterialResolver.h" />
     <ClInclude Include="src\utils\ConfigurationManager.h" />
     <ClInclude Include="lib\FSEngine\FSEngine.h" />
@@ -342,6 +343,7 @@
     <ClCompile Include="tests\PhysicsStrandsTest.cpp" />
     <ClCompile Include="tests\PhysicsWorldSettingsTest.cpp" />
     <ClCompile Include="tests\PhysicsXmlFileTest.cpp" />
+    <ClCompile Include="tests\PluginHeadPartsTest.cpp" />
     <ClCompile Include="tests\PoseDataJsonTest.cpp" />
     <ClCompile Include="tests\SFMorphFileTest.cpp" />
     <ClCompile Include="tests\StarfieldSpaceTest.cpp" />
@@ -424,6 +426,7 @@
     <ClCompile Include="tests\StarfieldDataTest.cpp" />
     <ClCompile Include="src\files\GameDataStream.cpp" />
     <ClCompile Include="src\files\PhysicsXmlFile.cpp" />
+    <ClCompile Include="src\files\PluginHeadParts.cpp" />
     <ClCompile Include="src\files\SFMaterialResolver.cpp" />
     <ClCompile Include="src\utils\ConfigurationManager.cpp" />
     <ClCompile Include="lib\FSEngine\FSEngine.cpp" />
