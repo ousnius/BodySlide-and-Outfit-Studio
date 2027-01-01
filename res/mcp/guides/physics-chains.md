@@ -7,15 +7,37 @@ Skyrim's SMP (HDT Skinned Mesh Physics) moves custom bones that an XML linked fr
 
 1. Load the hair and the head collider it rests on (a head collision mesh of the hair mod, usually hidden in game). The collider is the attachment the chains start from and what the hair collides with.
 2. `make_physics_chains` with `preview: true`: which parts hang, how many chains, how long. Nothing that hangs (a short cut, a bun): leave the hair static.
-3. Rig: `make_physics_chains` for long hair, a second pass for the strands framing the face (below), hand-made chains for what it can't find. One chain per strand: two parallel chains on the same strand pull it apart.
+3. Rig: `make_physics_chains`, in strands mode when the hair is made of separate strands or cards (most hairs are, `list_mesh_parts` shows it), else in parts mode. Hand-made chains for what neither can do. One chain per strand: two parallel chains on the same strand pull it apart.
 4. The other shapes of the hair take the weights (below).
 5. `write_physics_xml` from a template XML, then `set_extra_data` for the link.
-6. `simulate_physics`, `validate_project` (no unweighted vertices, no bone the XML doesn't declare), renders of the chains (`render_view` `skeleton`, `weightBone`).
+6. `validate_project` (unweighted vertices, bones the XML doesn't declare, strands left on the head, abrupt weights, names of head parts), `simulate_physics` with motions, renders of the chains (`render_view` `skeleton`, `weightBone`) and of moments of the motions (`render_view` `physics`).
 7. Export. Ask the user to judge it in game.
 
-## Making the chains
+## Strands mode
 
-`make_physics_chains` does what rigging by hand does:
+`make_physics_chains` with `mode: "strands"`. Every strand follows one chain, picked by where it hangs, and how far down the chain a vertex is depends only on where it is. So nothing stretches sideways, and layers at the same place move the same. Load the head collider as `rootShape`, and the body collider as `bodyShape` if there is one (built with a preset with large shapes, so there is room for all).
+
+**Loose hair** needs no more: without `chains` it gets a chain at the front left, front right and back, as far as hair hangs there, and short hair stays with the head.
+
+**Everything else needs its own chains.** `preview: true` lists the `strands` (whole pieces) and the `hanging` parts of them below `hangBelow`, with positions. Sort them first:
+
+- *The tail itself* (ponytail, braid): starts at the tie. Give the whole `strands` to one chain with a `path` from the tie over its bend, so the motion starts right at the tie, and `hold` with the tie as its center, so the roots stay in it. About `joints` 8 for a long one, `sideways` 0.35; 0.5 to 1 for a braid that lies around the head before it hangs.
+- *Hair combed into the tie.* It lies on the head along its whole length (`headDistance` below about 2, `tipHeadDistance` too), only its top and lowest point can look like the tail's. Leave it in no chain. Swinging with the tail it would uncover the skin behind it.
+- *A low side tail*: the hair by the head above the tie should move too. Start the `path` at ear height, give the chain the hair combed into it as well, and let that fade out with `fade` (`top` just above the tie).
+- *Hair combed across the neck* to the other side: leave it on the head. A chain along its path tears and hooks over the shoulder.
+- *Buns*: one chain with one joint, limits about 0.15 to 0.25.
+- *Loose hair beside these*: chains with `selectHanging`, e.g. `{"name": "FrontL", "selectHanging": {"tipX": [null, 0], "tipY": [-3, null]}}`.
+- *Hair parted at the back, both halves hanging in front*: two chains, each half to its side, none for the back.
+- *A braid lying on loose hair*: the chain of the hair below it. Strands of one hair don't collide, on its own chain it sinks in.
+- *Strands that grow low on the neck or all over the head* (dreads): `rootLength` keeps each root in place.
+
+A back in one chain moves as one piece. Several chains by where the strands' tips are (`tipX` ranges) make it livelier, but leave gaps when they are too loose: limits about 0.3.
+
+Each chain comes back with `settings` that suit its length. Pass them on to `write_physics_xml` in its `chains`, with `alignFrames: true`. Shapes that lie in the same place (a hairline copy) go into `shapes` together, so they move the same. It moves the strands up to `maxPush` away from the body; other files of the hair need the same.
+
+## Parts mode
+
+For hair whose strands aren't separate. `make_physics_chains` then does what rigging by hand does:
 
 1. **Roots.** The vertices on the attachment: give `rootShape`, a head collision mesh the hair sits on (vertices within `rootDistance` of it), or the tool uses a sphere around `anchorBone` (`rootCenter`, `rootRadius`). `rootMinHeight` keeps the neck and shoulders out. Hand-made hair rigs hand over from the head to the chains at about ear level; `rootMinHeight: 0` (roots only from the head bone's height up) does the same, so hair lying on the cheeks and neck already hangs on the chain.
 2. **Hanging parts.** Every vertex gets its distance from the roots along the mesh. Separate hair cards closer than `linkDistance` count as joined, so layered cards are one strand. A part that hangs farther than `minHang` gets a chain; buns and volume on the scalp don't.
@@ -57,7 +79,8 @@ Some parts the detection can't find or splits wrong: a braid that starts on the 
 
 Keep a template with a profile per kind of part and pick per chain:
 
-- **Long hair down the back:** free (about ±0.35 swing, ±0.1 twist, no spring stiffness), mass about 0.3, damping about 0.4 linear and 0.6 angular.
+- **Loose hair:** free (about ±0.45 swing per joint with few joints, ±0.15 twist, no spring stiffness), mass about 0.3, damping about 0.4 linear and 0.6 angular.
+- **Long hair** (chains from 18 units, fully from 30): looks too light with that. It needs more damping (0.7 and 0.97), tighter joints (0.6 times the limits) and mass (0.6, inertia 30) together, one alone does little. All joints of a chain together should turn by about 2.4 at most, or the end flips over.
 - **Short strands at the face, short hair at the back:** small swing limits and some spring stiffness, so they wiggle and come back.
 - **Braids, thick locks:** heavier and more damped (mass about 0.5, damping 0.6 and 0.8) than loose hair, or they look light and float.
 - **Jewelry, beads, tassels:** light (mass about 0.05) with wide limits. A bone that carries many such bodies (a disc the tassels hang from) needs a normal hair mass or more, or the light bone can't hold them and its joint stretches.
@@ -65,7 +88,9 @@ Keep a template with a profile per kind of part and pick per chain:
 
 ## Colliders
 
-- The head collider stops hair going through the head. Hair that moves right on the scalp (braids from the crown) can pass a thin one (a small `penetration`) in one step: give the head collider block a larger `margin` and `penetration` (e.g. 0.2 and 1) in that hair's XML.
+- **Names.** SMP finds a mesh by its name in the game. For a head part that is its editor ID in the plugin, not the shape's name in the NIF, for a wig it is the shape's name. Without the name in the XML the hair moves but collides with nothing, although it does in every simulation of the NIF. `validate_project` with `plugin` and `headPartModel` finds it; add the editor IDs to `perVertexShapes`.
+- The head collider stops hair going through the head. Keep it thin (`margin` 0.02, `penetration` 0.01): a thick one makes hair tremble at rest. Only short strands at the nape or hair that moves right on the scalp can pass a thin one in one step, they need about 0.2 and 1.
+- The body collider's margin makes hair shake the most: 0.5 or less.
 - A collider's settings come from the XML of the NIF it is in. When the head collider comes from another file with its own XML (a shared collision mesh of an armor), add the collider shape to the hair's NIF too, without a shader so it isn't drawn, to get the hair's settings.
 - Hair modeled inside a body collider's margin (lying on the shoulders) starts inside it, gets pushed out and stretches; check with and without that collider.
 
@@ -89,9 +114,13 @@ Keep a template with a profile per kind of part and pick per chain:
 
 With `motions` it plays what a character does instead (`["rest", "head", "turn", "run", "walk", "rest"]`), with the game's animations and FSMP settings, and measures each motion. `head` matters most: only there the hair moves against the shoulders. What the numbers point to, best compared with a rig that is known to be fine:
 
+- Good hair: `swing` about 15 for `head` and 8 to 12 for `run`, `chatter` below 0.05, `stretch` below 2, `turn` below 150. Numbers that only punish shaking favour hair that hardly moves.
+- `drift` after the last `rest`: a strand that hung in front stayed behind the shoulder. Tighter joints help (limits times 0.65). On large bodies it can also rest beside the chest, which is fine: look at it.
 - `chatter` (shaking) mostly comes from the body collider's margin: a smaller margin in the hair's XML calms it, stiffness and damping hardly do. Hair that only touches the shoulders can be better off without the body collider.
 - `stretch` comes from the weights, not the XML. `stretchedBetween` names the bones: two chains (give each connected lock one mix of chains instead of splitting it), head and chain (a longer transition), spine and chain (no spine weights beside moving hair).
 - `limit` near 1 with little `swing`: the joints hold the hair, widen their limits. `turn` above about 150: the end flips over, the limits add up over the joints of a long chain, so give long chains less per joint.
+
+`variants` runs the same motions for several settings in one call and compares them: joint `limits`, collider `margins`, damping, frame rates (30 and 120 too), and bodies with `bodyFile` or `preset`. Use it before writing another XML.
 
 `render_view` with `physics` shows moments of the same motions. Look at them too: hair that flips or splits into stripes can have good numbers.
 
@@ -101,5 +130,5 @@ The tool only checks the mechanics. Ask the user to look at the hair in game.
 
 - Stretching in one part of a strand: look for two chains on it (two passes, or a strand split by the detection) and keep one, moving the other's weights to it.
 - A loaded NIF's XML link is read from the game's Data folder. When an older XML is installed there, new chain bones it doesn't declare fall forever in the window's preview; check the installed file first.
-- Bones a project doesn't have any more can still be in the skeleton from an earlier file (`list_skeleton_bones` shows `inProject`): add them with `add_bones` or move them with `edit_bone` instead of `add_custom_bone`.
+- Bones a project doesn't have any more can still be in the skeleton from an earlier file (`list_skeleton_bones` shows `inProject`): add them with `add_bones` or move them with `edit_bone` instead of `add_custom_bone`. A file loaded later that has bones of the same names places them as in the file, unless a shape of the project uses them.
 - Vertex alpha on hair shaders: set it only on shapes that already have an alpha property. `set_alpha_property` with `vertexAlpha` creates one and turns on vertex colors, which makes an opaque part (thick locks) alpha-tested.
