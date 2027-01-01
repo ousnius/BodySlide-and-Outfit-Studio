@@ -46,6 +46,7 @@ bool PhysicsXmlFile::Load(std::istream& stream) {
 bool PhysicsXmlFile::Parse(const std::string& xml) {
 	error.clear();
 	bones.clear();
+	dynamicBones.clear();
 	shapes.clear();
 
 	XMLDocument doc;
@@ -76,8 +77,15 @@ bool PhysicsXmlFile::Parse(const std::string& xml) {
 		else if (tag == "bone") {
 			// SMP skips a bone that's declared twice
 			const std::string name = Attribute(element, "name");
-			if (!name.empty() && std::none_of(bones.begin(), bones.end(), [&](const std::string& b) { return StringsEqualInsens(b.c_str(), name.c_str()); }))
+			if (!name.empty() && std::none_of(bones.begin(), bones.end(), [&](const std::string& b) { return StringsEqualInsens(b.c_str(), name.c_str()); })) {
 				bones.push_back(name);
+				auto base = templateMass.find(Attribute(element, "template"));
+				float mass = base != templateMass.end() ? base->second : templateMass[""];
+				if (const XMLElement* massElement = element->FirstChildElement("mass"))
+					ReadFloat(massElement->GetText(), mass);
+				if (mass > 0.0f)
+					dynamicBones.push_back(name);
+			}
 		}
 		else if (tag == "per-vertex-shape" || tag == "per-triangle-shape") {
 			Shape shape;

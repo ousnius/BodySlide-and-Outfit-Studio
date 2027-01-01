@@ -2288,6 +2288,9 @@
     <ClInclude Include="src\components\PhysicsChains.h">
       <Filter>Components</Filter>
     </ClInclude>
+    <ClInclude Include="src\components\PhysicsStrands.h">
+      <Filter>Components</Filter>
+    </ClInclude>
     <ClInclude Include="src\components\PoseFit.h">
       <Filter>Components</Filter>
     </ClInclude>
@@ -2331,6 +2334,9 @@
       <Filter>Components</Filter>
     </ClCompile>
     <ClCompile Include="src\components\PhysicsChains.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\components\PhysicsStrands.cpp">
       <Filter>Components</Filter>
     </ClCompile>
     <ClCompile Include="src\components\PoseFit.cpp">

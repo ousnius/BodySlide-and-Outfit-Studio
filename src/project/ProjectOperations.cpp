@@ -1688,14 +1688,28 @@ OpResult ProjectOperations::ShowHeatmap(NiShape* shape, const std::vector<float>
 	return result;
 }
 
+namespace {
+// A project loaded next to the open one, unattended. Both share the skeleton, so it isn't loaded again, the bones in it
+// stay where they are, and the ones this project uses are released at the end.
+struct SecondProject {
+	OutfitProject project;
+
+	explicit SecondProject(AnimSkeleton& skeleton)
+		: project(skeleton, nullptr, false) {
+		project.GetWorkAnim()->keepKnownBones = true;
+	}
+	~SecondProject() { project.GetWorkAnim()->Clear(); }
+};
+} // namespace
+
 OpResult ProjectOperations::CompareToProject(const std::string& file,
 											 const std::string& set,
 											 const std::map<std::string, std::string>& shapeMap,
 											 ProjectComparison& outComparison) {
 	outComparison = ProjectComparison();
 
-	// Unattended and without loading the skeleton both projects share, so the open project isn't affected
-	OutfitProject other(project.GetSkeleton(), nullptr, false);
+	SecondProject second(project.GetSkeleton());
+	OutfitProject& other = second.project;
 
 	// A project from another BodySlide folder has its ShapeData next to its SliderSets
 	std::string shapeDataPath;
@@ -1839,8 +1853,8 @@ OpResult ProjectOperations::CaptureZapsFromProject(const std::string& file,
 												   const std::string& shapeName,
 												   const std::vector<std::string>& sliderNames,
 												   ZapSource& outSource) {
-	// Unattended and without loading the skeleton both projects share, so the open project isn't affected
-	OutfitProject other(project.GetSkeleton(), nullptr, false);
+	SecondProject second(project.GetSkeleton());
+	OutfitProject& other = second.project;
 
 	std::string shapeDataPath;
 	wxFileName fileName(wxString::FromUTF8(file));

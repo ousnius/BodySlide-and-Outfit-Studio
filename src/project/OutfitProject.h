@@ -751,6 +751,9 @@ public:
 
 	nifly::NiShape* DuplicateShape(nifly::NiShape* sourceShape, const std::string& destShapeName);
 	void DeleteShape(nifly::NiShape* shape);
+	// Before shapes of another NIF are merged in: removes the nodes of bones no shape uses any more that the NIF has too, or
+	// gives them its transforms. Cloning a shape keeps nodes that are there, even when they are elsewhere in its file.
+	void ReleaseUnusedBoneNodes(nifly::NifFile& source);
 	void CaptureShapeDeleteState(nifly::NiShape* shape, UndoStateShapeDelete& state);
 	nifly::NiShape* RestoreDeletedShape(UndoStateShapeDelete& state);
 

@@ -27,6 +27,7 @@ TEST_CASE("Physics XML shapes know the bones declared before them", "[PhysicsXml
 	PhysicsXmlFile file;
 	REQUIRE(file.Parse(xml));
 	CHECK(file.Bones() == std::vector<std::string>{"NPC Spine2 [Spn2]", "Cape 01", "Cape 02"});
+	CHECK(file.DynamicBones() == std::vector<std::string>{"Cape 01", "Cape 02"});
 
 	const PhysicsXmlFile::Shape* body = file.FindShape("virtualbody");
 	REQUIRE(body);

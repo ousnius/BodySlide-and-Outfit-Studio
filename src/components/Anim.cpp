@@ -230,7 +230,7 @@ bool AnimInfo::LoadFromNif(NifFile* nif) {
 	return true;
 }
 
-bool AnimInfo::LoadFromNif(NifFile* nif, NiShape* shape, bool newRefNif) {
+bool AnimInfo::LoadFromNif(NifFile* nif, NiShape* shape, bool newRefNif, bool keepUnusedBones) {
 	std::vector<std::string> boneNames;
 	std::string nonRefBones;
 
@@ -247,6 +247,9 @@ bool AnimInfo::LoadFromNif(NifFile* nif, NiShape* shape, bool newRefNif) {
 	}
 
 	for (auto& bn : boneNames) {
+		if (!keepUnusedBones && !keepKnownBones)
+			GetSkeleton().ReloadUnusedCustomBone(nif, bn);
+
 		if (!GetSkeleton().RefBone(bn)) {
 			AnimBone* cstm = GetSkeleton().LoadCustomBoneFromNif(nif, bn);
 			if (!cstm) {
@@ -1060,6 +1063,42 @@ AnimBone* AnimSkeleton::LoadCustomBoneFromNif(NifFile* nif, const std::string& b
 	cstm.SetTransformBoneToParent(node->GetTransformToParent());
 	cstm.SetParentBone(parentBone);
 	return &cstm;
+}
+
+bool AnimSkeleton::IsUnusedCustomBone(const std::string& boneName) const {
+	auto it = customBones.find(boneName);
+	if (it == customBones.end())
+		return false;
+
+	// The parents of bones left from several files can form a loop
+	std::vector<const AnimBone*> below{&it->second};
+	std::unordered_set<const AnimBone*> seen{&it->second};
+	while (!below.empty()) {
+		const AnimBone* bone = below.back();
+		below.pop_back();
+		if (bone->refCount > 0)
+			return false;
+		for (const AnimBone* child : bone->children)
+			if (seen.insert(child).second)
+				below.push_back(child);
+	}
+	return true;
+}
+
+void AnimSkeleton::ReloadUnusedCustomBone(NifFile* nif, const std::string& boneName) {
+	// The bone and the ones above it in the NIF, up to the reference skeleton's. Some of them can be new.
+	std::vector<std::string> chain;
+	for (NiNode* node = nif->FindBlockByName<NiNode>(boneName); node; node = nif->GetParentNode(node)) {
+		const std::string name = node->name.get();
+		if (allBones.find(name) != allBones.end() || std::find(chain.begin(), chain.end(), name) != chain.end())
+			break;
+		chain.push_back(name);
+	}
+
+	// From the top down, so a bone never gets one of its own children as its parent
+	for (auto name = chain.rbegin(); name != chain.rend(); ++name)
+		if (IsUnusedCustomBone(*name))
+			LoadCustomBoneFromNif(nif, *name);
 }
 
 bool AnimSkeleton::RefBone(const std::string& boneName) {

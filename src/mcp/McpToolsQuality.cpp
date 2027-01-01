@@ -7,7 +7,9 @@ See the included LICENSE file
 #include "McpHelpers.h"
 #include "components/ClippingFixer.h"
 #include "components/MaskOps.h"
+#include "components/PhysicsStrands.h"
 #include "components/StarfieldSpace.h"
+#include "files/PluginHeadParts.h"
 #include "project/ProjectOperations.h"
 #include "project/StudioSession.h"
 #include "components/UndoHistory.h"
@@ -17,6 +19,8 @@ See the included LICENSE file
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <set>
 
 using nlohmann::json;
@@ -1502,6 +1506,176 @@ json Sample(const std::vector<int>& items, size_t count = 20) {
 	return list;
 }
 
+// The SMP physics of a shape: what its XMLs (by path) make of its bones and weights
+void ValidatePhysics(OutfitStudioMcp& mcp, Findings& f, NiShape* shape, const std::vector<std::pair<std::string, PhysicsXmlFile>>& files) {
+	OutfitProject& project = mcp.Project();
+	AnimInfo* anim = project.GetWorkAnim();
+	const std::string name = shape->name.get();
+	const std::vector<std::string>& bones = anim->shapeBones[name];
+	auto hasWeights = [&](const std::string& bone) {
+		auto weights = anim->GetWeightsPtr(name, bone);
+		return weights && !weights->empty();
+	};
+
+	// SMP adds the bones a simulated shape is weighted to that its XML doesn't declare with the default bone
+	// template. With a mass above 0 there, they're dynamic and fall, e.g. body bones a weight copy added.
+	std::set<std::string, case_insensitive_compare> moving;
+	bool listed = false;
+	for (auto& file : files) {
+		moving.insert(file.second.DynamicBones().begin(), file.second.DynamicBones().end());
+		const PhysicsXmlFile::Shape* simulated = file.second.FindShape(name);
+		listed = listed || simulated;
+		if (!simulated || simulated->implicitMass <= 0.0f)
+			continue;
+
+		std::vector<std::string> dynamic;
+		for (auto& bone : bones)
+			if (hasWeights(bone) && !simulated->Declares(bone))
+				dynamic.push_back(bone);
+		if (!dynamic.empty())
+			f.Add(f.warnings, name, "undeclaredPhysicsBones",
+				  "The SMP physics XML simulates this shape but doesn't declare these bones, so SMP makes them dynamic with its default "
+				  "bone template (mass above 0) and they fall in game. Unless the original had them, remove their weights "
+				  "(reassign_weights, delete_bones) or copy weights again with addBones false.",
+				  {{"xml", file.first}, {"bones", dynamic}, {"defaultMass", simulated->implicitMass}});
+	}
+
+	// What the physics moves of each vertex
+	const size_t count = shape->GetNumVertices();
+	std::vector<float> share(count, 0.0f);
+	std::vector<std::map<int, float>> weights(count);
+	std::string anchorName;
+	for (size_t b = 0; b < bones.size(); b++) {
+		auto boneWeights = anim->GetWeightsPtr(name, bones[b]);
+		if (!boneWeights)
+			continue;
+		const bool isMoving = moving.count(bones[b]) > 0;
+		if (isMoving && anchorName.empty() && !boneWeights->empty())
+			for (AnimBone* bone = mcp.Skeleton().GetBonePtr(bones[b]); bone; bone = bone->parent)
+				if (!moving.count(bone->boneName) && bone->isStandardBone) {
+					anchorName = bone->boneName;
+					break;
+				}
+		for (auto& w : *boneWeights)
+			if (w.first < count && w.second > 0.0f) {
+				weights[w.first][static_cast<int>(b)] = w.second;
+				if (isMoving)
+					share[w.first] += w.second;
+			}
+	}
+	if (std::none_of(share.begin(), share.end(), [](float s) { return s > 0.0f; }))
+		return;
+
+	if (!listed)
+		f.Add(f.warnings, name, "physicsShapeNotListed",
+			  "The shape is weighted to bones its SMP physics XML moves, but the XML has no <per-vertex-shape> or <per-triangle-shape> with its name, "
+			  "so it follows the bones without colliding with anything. write_physics_xml adds it with perVertexShapes.");
+
+	std::vector<Vector3> verts;
+	{
+		McpSliderValueScope sliders(project);
+		sliders.Zero();
+		McpPoseScope pose(mcp);
+		pose.Set("none");
+		verts = McpGlobalLiveVerts(mcp, shape);
+	}
+	if (verts.size() != count)
+		return;
+	std::vector<std::pair<int, int>> edges;
+	for (auto& t : ShapeTriangles(shape))
+		if (t.p1 < count && t.p2 < count && t.p3 < count)
+			for (auto& e : {std::make_pair(t.p1, t.p2), std::make_pair(t.p2, t.p3), std::make_pair(t.p3, t.p1)})
+				edges.emplace_back(e.first, e.second);
+
+	// Neighbors with little in common pull the mesh between them apart when the chain swings. Across a longer edge the
+	// change is spread enough.
+	constexpr float LongEdge = 2.0f;
+	constexpr float Jump = 0.55f;
+	std::set<int> jumps;
+	float largest = 0.0f;
+	for (auto& e : edges) {
+		if ((share[e.first] <= 0.0f && share[e.second] <= 0.0f) || verts[e.first].DistanceTo(verts[e.second]) >= LongEdge)
+			continue;
+		float difference = 0.0f;
+		for (auto& w : weights[e.first]) {
+			auto other = weights[e.second].find(w.first);
+			difference += std::fabs(w.second - (other != weights[e.second].end() ? other->second : 0.0f));
+		}
+		for (auto& w : weights[e.second])
+			if (!weights[e.first].count(w.first))
+				difference += w.second;
+		difference *= 0.5f;
+		if (difference > Jump) {
+			jumps.insert(e.first);
+			jumps.insert(e.second);
+			largest = std::max(largest, difference);
+		}
+	}
+	if (!jumps.empty())
+		f.Add(f.warnings, name, "physicsWeightJump",
+			  "The weights change abruptly between neighboring vertices on bones the physics moves, which stretches the mesh there when it swings. "
+			  "smooth_weights or make_physics_chains in strands mode blends them.",
+			  {{"count", jumps.size()}, {"largest", RoundTo(largest)}, {"vertices", Sample(std::vector<int>(jumps.begin(), jumps.end()))}});
+
+	// Only for hair: on clothes, parts next to a moving one often hang still on purpose
+	std::string lower = anchorName;
+	std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	AnimBone* anchor = mcp.Skeleton().GetBonePtr(anchorName);
+	if (!anchor || lower.find("head") == std::string::npos)
+		return;
+	constexpr float BelowHead = 8.0f;
+	const float below = anchor->xformToGlobal.translation.z * McpBoneUnits(mcp) - BelowHead;
+	const PhysicsStrands::Mesh mesh = PhysicsStrands::FindStrands(verts, edges, {}, below);
+	json strands = json::array();
+	size_t vertices = 0;
+	const std::vector<int> left = PhysicsStrands::StrandsLeftBehind(mesh, share, below);
+	for (int s : left) {
+		vertices += mesh.strands[s].vertices.size();
+		if (strands.size() < 10)
+			strands.push_back({{"vertices", mesh.strands[s].vertices.size()}, {"firstVertex", mesh.strands[s].vertices[0]}, {"center", McpVector(mesh.strands[s].mean)}});
+	}
+	if (!left.empty())
+		f.Add(f.warnings, name, "strandsLeftBehind",
+			  "Strands that hang far below the head but mostly follow '" + anchorName + "' instead of the physics, so they stay in place while the hair beside them swings. "
+			  "Fine for hair ties and what is fixed to them; give others to a chain.",
+			  {{"count", left.size()}, {"vertexCount", vertices}, {"strands", strands}});
+}
+
+// Names of head parts in game against the physics XMLs of the loaded mesh
+void ValidateHeadParts(Findings& f, const std::string& pluginPath, const std::string& model, const std::vector<std::pair<std::string, PhysicsXmlFile>>& files) {
+	std::ifstream stream(std::filesystem::u8path(pluginPath), std::ios::binary);
+	PluginHeadParts plugin;
+	if (!stream || !plugin.Load(stream))
+		throw McpToolError("Can't read the plugin '" + pluginPath + "'.");
+	if (files.empty())
+		throw McpToolError("The loaded shapes have no physics XML to look the head part up in. Give physicsXml.");
+	const auto parts = plugin.WithModel(model);
+	if (parts.empty()) {
+		f.Add(f.warnings, "", "headPartNotFound", "No head part of the plugin has the model '" + model + "'.", {{"compressedRecords", plugin.CompressedParts()}});
+		return;
+	}
+	auto listed = [&](const std::string& name) {
+		return std::any_of(files.begin(), files.end(), [&](const auto& file) { return file.second.FindShape(name) != nullptr; });
+	};
+	std::set<std::string> missing, extras;
+	for (auto* part : parts) {
+		if (!listed(part->editorId))
+			missing.insert(part->editorId);
+		for (uint32_t id : part->extraParts)
+			if (auto* extra = plugin.Find(id); extra && !extra->model.empty() && !listed(extra->editorId))
+				extras.insert(extra->editorId);
+	}
+	if (!missing.empty())
+		f.Add(f.warnings, "", "headPartNotInPhysics",
+			  "In game the mesh of a head part is named after its editor ID. The physics XML has no shape with these names, so the hair doesn't collide with anything there, "
+			  "although it does in a simulation of the NIF. Add them to perVertexShapes, next to the names in the NIF.",
+			  {{"names", missing}, {"model", model}});
+	if (!extras.empty())
+		f.Add(f.info, "", "extraPartsNotInPhysics",
+			  "Extra parts of the head part that the physics XML doesn't list. Those that hang on the hair's chains and have no XML link of their own need to be in it; hairlines and accessories fixed to the head don't.",
+			  {{"names", extras}});
+}
+
 McpToolResult ValidateProject(OutfitStudioMcp& mcp, const json& args) {
 	IStudioSession* session = &mcp.Session();
 	OutfitProject& project = mcp.Project();
@@ -1520,6 +1694,17 @@ McpToolResult ValidateProject(OutfitStudioMcp& mcp, const json& args) {
 				shapes.push_back(shape);
 
 	Findings f;
+
+	// The physics XMLs of the shapes, or the one given for all of them
+	std::vector<std::pair<std::string, PhysicsXmlFile>> givenPhysics, allPhysics;
+	if (McpArgs::Has(args, "physicsXml")) {
+		const std::string path = McpFilePath(McpArgs::String(args, "physicsXml"));
+		std::ifstream stream(std::filesystem::u8path(path), std::ios::binary);
+		PhysicsXmlFile file;
+		if (!stream || !file.Load(stream))
+			throw McpToolError("Can't read the physics XML '" + path + "'. " + file.Error());
+		givenPhysics.emplace_back(path, std::move(file));
+	}
 
 	// Shape names have to be unique, BodySlide finds shapes and their data by name
 	std::map<std::string, int> names;
@@ -1643,27 +1828,13 @@ McpToolResult ValidateProject(OutfitStudioMcp& mcp, const json& args) {
 			if (!shape->GetTransformToParent().IsNearlyEqualTo(MatTransform()))
 				f.Add(f.info, name, "shapeTransform", "The skinned shape has its own transform. shape_transforms apply bakes it into the vertices.");
 
-			// SMP adds the bones a simulated shape is weighted to that its XML doesn't declare with the default bone
-			// template. With a mass above 0 there, they're dynamic and fall, e.g. body bones a weight copy added.
 			std::vector<std::string> missingXmls;
-			for (auto& file : project.ReadPhysicsXmls(name, &missingXmls)) {
-				const PhysicsXmlFile::Shape* simulated = file.second.FindShape(name);
-				if (!simulated || simulated->implicitMass <= 0.0f)
-					continue;
-
-				std::vector<std::string> dynamic;
-				for (auto& bone : project.GetWorkAnim()->shapeBones[name]) {
-					auto weights = project.GetWorkAnim()->GetWeightsPtr(name, bone);
-					if (weights && !weights->empty() && !simulated->Declares(bone))
-						dynamic.push_back(bone);
-				}
-				if (!dynamic.empty())
-					f.Add(f.warnings, name, "undeclaredPhysicsBones",
-						  "The SMP physics XML simulates this shape but doesn't declare these bones, so SMP makes them dynamic with its default "
-						  "bone template (mass above 0) and they fall in game. Unless the original had them, remove their weights "
-						  "(reassign_weights, delete_bones) or copy weights again with addBones false.",
-						  {{"xml", file.first}, {"bones", dynamic}, {"defaultMass", simulated->implicitMass}});
-			}
+			const auto physics = givenPhysics.empty() ? project.ReadPhysicsXmls(name, &missingXmls) : givenPhysics;
+			if (!physics.empty())
+				ValidatePhysics(mcp, f, shape, physics);
+			for (auto& file : physics)
+				if (std::none_of(allPhysics.begin(), allPhysics.end(), [&](const auto& known) { return known.first == file.first; }))
+					allPhysics.push_back(file);
 			if (!missingXmls.empty())
 				f.Add(f.info, name, "physicsXmlNotFound", "The shape links SMP physics XML files that weren't found, so its physics bones weren't checked.", {{"files", missingXmls}});
 		}
@@ -1739,6 +1910,9 @@ McpToolResult ValidateProject(OutfitStudioMcp& mcp, const json& args) {
 			}
 		}
 	}
+
+	if (McpArgs::Has(args, "plugin"))
+		ValidateHeadParts(f, McpFilePath(McpArgs::String(args, "plugin")), McpArgs::String(args, "headPartModel"), allPhysics);
 
 	// Zap sliders that zap nothing, e.g. a body zap whose data stayed on a reference that was replaced
 	std::vector<std::string> emptyZaps;
@@ -2709,10 +2883,16 @@ void AddQualityTools(OutfitStudioMcp& mcp) {
 		"reference still in the project, vertex limits, invalid positions or UVs, triangles without area, unweighted "
 		"vertices, too many bones per vertex, weights not adding up to 1, shaders without the Skinned flag, triangles "
 		"without a partition or segment, missing diffuse textures, sliders the reference has but a shape doesn't follow, "
-		"clipping at rest and bad bones. Returns errors, warnings and info; ok is true without errors.";
+		"clipping at rest and bad bones. For shapes with SMP physics also bones the XML doesn't declare, shapes it doesn't "
+		"list, abrupt weight changes on moving bones and, for hair, strands that were left on the head; with plugin and "
+		"headPartModel also whether the XML lists the name the mesh of a head part has in game. Returns errors, warnings and "
+		"info; ok is true without errors.";
 	validate.inputSchema = McpSchema({
 		{"shapes", McpStringList("Shapes to check. Default all outfit shapes.")},
 		{"influenceLimit", McpProp("integer", "Most bones per vertex. Default what each shape keeps when saved: 4, Starfield 8 or the bones per vertex the shape is locked to.")},
+		{"physicsXml", McpProp("string", "Physics XML to check every shape against, instead of the ones the NIFs link, e.g. one that isn't installed yet")},
+		{"plugin", McpProp("string", "Skyrim plugin (ESP, ESM, ESL) with the head part of the loaded hair")},
+		{"headPartModel", McpProp("string", "With plugin: the model path of the head part as in the plugin, e.g. \"Hair\\\\Braids.nif\"")},
 	});
 	validate.outputSchema = {
 		{"type", "object"},

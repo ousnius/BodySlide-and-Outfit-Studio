@@ -168,6 +168,8 @@ public:
 
 	std::map<std::string, std::vector<std::string>> shapeBones;
 	std::unordered_map<std::string, AnimSkin> shapeSkinning; // Shape to skin association.
+	// Loading never changes custom bones the skeleton has already, for a project loaded next to the open one
+	bool keepKnownBones = false;
 
 	nifly::NifFile* GetRefNif() { return refNif; };
 	const nifly::NifFile* GetRefNif() const { return refNif; };
@@ -188,7 +190,8 @@ public:
 	// Loads the skinning information contained in the nif for all shapes.
 	// Returns false if there is no skinning information.
 	bool LoadFromNif(nifly::NifFile* nif);
-	bool LoadFromNif(nifly::NifFile* nif, nifly::NiShape* shape, bool newRefNif = true);
+	// Custom bones left in the skeleton that no shape uses get the transforms of the NIF, unless keepUnusedBones is set
+	bool LoadFromNif(nifly::NifFile* nif, nifly::NiShape* shape, bool newRefNif = true, bool keepUnusedBones = false);
 	bool CloneShape(nifly::NifFile* nif, nifly::NiShape* shape, const std::string& newShape);
 	// Replaces the shape's bones and weights, e.g. with the ones captured before it was deleted
 	void SetShapeSkin(const std::string& shape, const std::vector<std::string>& bones, const AnimSkin& skin);
@@ -260,6 +263,11 @@ public:
 	AnimBone& AddCustomBone(const std::string& boneName);
 	std::string GenerateBoneName();
 	AnimBone* LoadCustomBoneFromNif(nifly::NifFile* nif, const std::string& boneName);
+	// A custom bone that no shape uses, nor any bone below it: left from a file loaded earlier
+	bool IsUnusedCustomBone(const std::string& boneName) const;
+	// Gives a custom bone and the ones above it the transforms and parents they have in the NIF. The skeleton keeps the
+	// bones of files loaded earlier, and another file can have bones of the same names elsewhere. Only for unused ones.
+	void ReloadUnusedCustomBone(nifly::NifFile* nif, const std::string& boneName);
 
 	bool RefBone(const std::string& boneName);
 	bool ReleaseBone(const std::string& boneName);

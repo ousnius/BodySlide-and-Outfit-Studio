@@ -9,15 +9,20 @@ See the included LICENSE file
 #include "components/Anim.h"
 #include "components/MeshAnalysis.h"
 #include "components/PhysicsChains.h"
+#include "components/PhysicsStrands.h"
+#include "components/UndoState.h"
 #include "files/GameDataStream.h"
 #include "physics/Controller.h"
 #include "project/ProjectOperations.h"
 #include "project/StudioSession.h"
+#include "utils/StringStuff.h"
 
 #include <tinyxml2.h>
 #include <wx/filename.h>
 
 #include <algorithm>
+#include <cfloat>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -94,19 +99,126 @@ std::vector<std::vector<std::string>> ChainBoneNames(const std::string& prefix, 
 	return names;
 }
 
+// The shapes rigged together: their vertices are one mesh for finding the chains (a hair and a separate part with
+// the rest of its strands), the weights go back to each
+std::vector<std::string> RiggedShapes(OutfitStudioMcp& mcp, const json& args) {
+	std::vector<std::string> shapeNames = McpArgs::Strings(args, "shapes");
+	if (shapeNames.empty())
+		shapeNames.push_back(McpArgs::String(args, "shape"));
+	for (auto& name : shapeNames)
+		mcp.Shape(name);
+	return shapeNames;
+}
+
+// Positions of shapes at rest: unposed, with all sliders at 0. outOffsets[i] is where shape i's vertices start, with the
+// count of all at the end.
+std::vector<Vector3> VertsAtRest(OutfitStudioMcp& mcp, const std::vector<std::string>& shapeNames, std::vector<size_t>* outOffsets = nullptr) {
+	McpSliderValueScope sliders(mcp.Project());
+	sliders.Zero();
+	McpPoseScope pose(mcp);
+	pose.Set("none");
+	std::vector<Vector3> verts;
+	for (auto& name : shapeNames) {
+		if (outOffsets)
+			outOffsets->push_back(verts.size());
+		auto shapeVerts = McpGlobalLiveVerts(mcp, mcp.Shape(name));
+		verts.insert(verts.end(), shapeVerts.begin(), shapeVerts.end());
+	}
+	if (outOffsets)
+		outOffsets->push_back(verts.size());
+	return verts;
+}
+
+// Deletes the bones of an earlier run with this prefix. Returns their names.
+std::vector<std::string> RemoveOldChains(OutfitStudioMcp& mcp, const json& args, const std::string& prefix) {
+	OutfitProject& project = mcp.Project();
+	AnimInfo* anim = project.GetWorkAnim();
+	AnimSkeleton& skeleton = mcp.Skeleton();
+	const std::vector<std::string> prefixBones = PrefixBones(skeleton, prefix);
+	const std::set<std::string> oldSet(prefixBones.begin(), prefixBones.end());
+	// Bones without a shape, like those left from a file loaded before, aren't in the way: adding them places them again
+	auto used = [&](const std::string& b) { return skeleton.GetBoneRefCount(b) > 0; };
+	if (std::none_of(prefixBones.begin(), prefixBones.end(), used))
+		return {};
+	// The roots of chains have no weights, so after loading a file again no shape has them, but their nodes are there
+	std::vector<std::string> oldBones;
+	for (auto& b : prefixBones)
+		if (used(b) || project.GetWorkNif()->FindBlockByName<NiNode>(b))
+			oldBones.push_back(b);
+	if (!McpArgs::Bool(args, "replace", false))
+		throw McpToolError("There are bones named '" + prefix + " ...' already. Pass replace: true to make them again.");
+	// Their weights go to the first bone up the skeleton that stays (the anchor), or deleting them would leave the
+	// vertices this run doesn't chain again without weights. The roots of chains carry none themselves, but are old too.
+	for (auto& shapeName : project.GetWorkNif()->GetShapeNames()) {
+		for (auto& old : oldBones) {
+			auto w = anim->GetWeightsPtr(shapeName, old);
+			if (!w || w->empty())
+				continue;
+			AnimBone* keep = skeleton.GetBonePtr(old);
+			while (keep && oldSet.count(keep->boneName))
+				keep = keep->parent;
+			if (!keep)
+				continue;
+			anim->AddShapeBone(shapeName, keep->boneName);
+			std::unordered_map<uint16_t, float> merged;
+			anim->GetWeights(shapeName, keep->boneName, merged);
+			for (auto& vw : *anim->GetWeightsPtr(shapeName, old))
+				merged[vw.first] += vw.second;
+			anim->SetWeights(shapeName, keep->boneName, merged);
+		}
+	}
+	McpRunStep(mcp, {{"type", "DeleteBones"}, {"BoneNames", oldBones}, {"FromProject", true}});
+	return oldBones;
+}
+
+// Adds the joints of chains as custom bones, positions in mesh units: each chain's first on the anchor, every other on
+// the one before it, all turned like the anchor. Only the rigged shapes get them.
+void AddChainBones(OutfitStudioMcp& mcp,
+				   const std::string& anchorName,
+				   const std::vector<std::vector<std::string>>& boneNames,
+				   const std::vector<std::vector<Vector3>>& joints,
+				   const std::vector<std::string>& shapeNames) {
+	AnimSkeleton& skeleton = mcp.Skeleton();
+	const float units = McpBoneUnits(mcp);
+	std::vector<std::string> allNew;
+	for (size_t c = 0; c < boneNames.size(); c++) {
+		for (size_t j = 0; j < boneNames[c].size(); j++) {
+			const std::string parentName = j == 0 ? anchorName : boneNames[c][j - 1];
+			AnimBone* parent = skeleton.GetBonePtr(parentName);
+			if (!parent)
+				throw McpToolError("The bone '" + parentName + "' wasn't added.");
+			Vector3 local = parent->xformToGlobal.InverseTransform().ApplyTransform(joints[c][j] / units);
+			McpRunStep(mcp,
+					   {{"type", "AddCustomBone"},
+						{"BoneName", boneNames[c][j]},
+						{"ParentBone", parentName},
+						{"TransX", local.x},
+						{"TransY", local.y},
+						{"TransZ", local.z},
+						{"RotX", 0.0f},
+						{"RotY", 0.0f},
+						{"RotZ", 0.0f}});
+			allNew.push_back(boneNames[c][j]);
+		}
+	}
+
+	// Custom bones are added to every shape; only the rigged ones should have them, or the other shapes' physics
+	// would take them (a head collider would claim the chain's bones as its own)
+	json others = json::array();
+	for (auto& name : mcp.Project().GetWorkNif()->GetShapeNames())
+		if (std::find(shapeNames.begin(), shapeNames.end(), name) == shapeNames.end())
+			others.push_back(name);
+	if (!others.empty() && !allNew.empty())
+		McpRunStep(mcp, {{"type", "DeleteBones"}, {"BoneNames", allNew}, {"FromProject", false}, {"TargetMeshes", others}});
+}
+
 McpToolResult MakePhysicsChains(OutfitStudioMcp& mcp, const json& args) {
 	OutfitProject& project = mcp.Project();
 	IStudioSession* session = &mcp.Session();
 	AnimInfo* anim = project.GetWorkAnim();
 	AnimSkeleton& skeleton = mcp.Skeleton();
 
-	// The shapes rigged together: their vertices are one mesh for finding the chains (a hair and a separate part with
-	// the rest of its strands), the weights go back to each
-	std::vector<std::string> shapeNames = McpArgs::Strings(args, "shapes");
-	if (shapeNames.empty())
-		shapeNames.push_back(McpArgs::String(args, "shape"));
-	for (auto& name : shapeNames)
-		mcp.Shape(name);
+	const std::vector<std::string> shapeNames = RiggedShapes(mcp, args);
 	const bool preview = McpArgs::Bool(args, "preview", false);
 	const std::string prefix = McpArgs::String(args, "prefix", "");
 	if (!preview && prefix.empty())
@@ -119,21 +231,8 @@ McpToolResult MakePhysicsChains(OutfitStudioMcp& mcp, const json& args) {
 	const float units = McpBoneUnits(mcp);
 	const Vector3 anchorPos = anchor->xformToGlobal.translation * units;
 
-	// Positions at rest: unposed, with all sliders at 0. offsets[i] is where shape i's vertices start.
-	std::vector<Vector3> verts;
 	std::vector<size_t> offsets;
-	{
-		McpSliderValueScope sliders(project);
-		sliders.Zero();
-		McpPoseScope pose(mcp);
-		pose.Set("none");
-		for (auto& name : shapeNames) {
-			offsets.push_back(verts.size());
-			auto shapeVerts = McpGlobalLiveVerts(mcp, mcp.Shape(name));
-			verts.insert(verts.end(), shapeVerts.begin(), shapeVerts.end());
-		}
-	}
-	offsets.push_back(verts.size());
+	const std::vector<Vector3> verts = VertsAtRest(mcp, shapeNames, &offsets);
 
 	// The roots: where the mesh sits on the attachment surface, or within a sphere around the anchor
 	std::vector<bool> roots(verts.size(), false);
@@ -141,14 +240,7 @@ McpToolResult MakePhysicsChains(OutfitStudioMcp& mcp, const json& args) {
 	const std::string rootShapeName = McpArgs::String(args, "rootShape", "");
 	if (!rootShapeName.empty()) {
 		NiShape* rootShape = mcp.Shape(rootShapeName);
-		std::vector<Vector3> surface;
-		{
-			McpSliderValueScope sliders(project);
-			sliders.Zero();
-			McpPoseScope pose(mcp);
-			pose.Set("none");
-			surface = McpGlobalLiveVerts(mcp, rootShape);
-		}
+		const std::vector<Vector3> surface = VertsAtRest(mcp, {rootShapeName});
 		// Close to the surface, or lying over it above ear level: volume on the scalp rests on the head and doesn't
 		// hang, however far its outer layers are from it
 		const float rootDistance = McpArgs::Float(args, "rootDistance", 2.5f);
@@ -301,71 +393,14 @@ McpToolResult MakePhysicsChains(OutfitStudioMcp& mcp, const json& args) {
 	}
 
 	// Bones of an earlier run with this prefix go first, with their weights
-	std::vector<std::string> oldBones = PrefixBones(mcp.Skeleton(), prefix);
-	if (!oldBones.empty()) {
-		if (!McpArgs::Bool(args, "replace", false))
-			throw McpToolError("There are bones named '" + prefix + " ...' already. Pass replace: true to make them again.");
-		// Their weights go to the first bone up the skeleton that stays (the anchor), or deleting them would leave the
-		// vertices this run doesn't chain again without weights
-		const std::set<std::string> oldSet(oldBones.begin(), oldBones.end());
-		for (auto& shapeName : project.GetWorkNif()->GetShapeNames()) {
-			for (auto& old : oldBones) {
-				auto w = anim->GetWeightsPtr(shapeName, old);
-				if (!w || w->empty())
-					continue;
-				AnimBone* keep = skeleton.GetBonePtr(old);
-				while (keep && oldSet.count(keep->boneName))
-					keep = keep->parent;
-				if (!keep)
-					continue;
-				anim->AddShapeBone(shapeName, keep->boneName);
-				std::unordered_map<uint16_t, float> merged;
-				anim->GetWeights(shapeName, keep->boneName, merged);
-				for (auto& vw : *anim->GetWeightsPtr(shapeName, old))
-					merged[vw.first] += vw.second;
-				anim->SetWeights(shapeName, keep->boneName, merged);
-			}
-		}
-		McpRunStep(mcp, {{"type", "DeleteBones"}, {"BoneNames", oldBones}, {"FromProject", true}});
+	const std::vector<std::string> oldBones = RemoveOldChains(mcp, args, prefix);
+	if (!oldBones.empty())
 		result.data["replacedBones"] = oldBones;
-	}
 
-	// The joints as custom bones: each chain's root on the anchor, every other joint on the one before it, all
-	// turned like the anchor
-	for (size_t c = 0; c < detected.chains.size(); c++) {
-		auto& chain = detected.chains[c];
-		for (size_t j = 0; j < chain.joints.size(); j++) {
-			const std::string parentName = j == 0 ? anchorName : boneNames[c][j - 1];
-			AnimBone* parent = skeleton.GetBonePtr(parentName);
-			if (!parent)
-				throw McpToolError("The bone '" + parentName + "' wasn't added.");
-			Vector3 local = parent->xformToGlobal.InverseTransform().ApplyTransform(chain.joints[j] / units);
-			McpRunStep(mcp,
-					   {{"type", "AddCustomBone"},
-						{"BoneName", boneNames[c][j]},
-						{"ParentBone", parentName},
-						{"TransX", local.x},
-						{"TransY", local.y},
-						{"TransZ", local.z},
-						{"RotX", 0.0f},
-						{"RotY", 0.0f},
-						{"RotZ", 0.0f}});
-		}
-	}
-
-	// Custom bones are added to every shape; only the rigged one should have them, or the other shapes' physics
-	// would take them (a head collider would claim the chain's bones as its own)
-	{
-		std::vector<std::string> allNew;
-		for (auto& names : boneNames)
-			allNew.insert(allNew.end(), names.begin(), names.end());
-		json others = json::array();
-		for (auto& name : project.GetWorkNif()->GetShapeNames())
-			if (std::find(shapeNames.begin(), shapeNames.end(), name) == shapeNames.end())
-				others.push_back(name);
-		if (!others.empty())
-			McpRunStep(mcp, {{"type", "DeleteBones"}, {"BoneNames", allNew}, {"FromProject", false}, {"TargetMeshes", others}});
-	}
+	std::vector<std::vector<Vector3>> joints;
+	for (auto& chain : detected.chains)
+		joints.push_back(chain.joints);
+	AddChainBones(mcp, anchorName, boneNames, joints, shapeNames);
 
 	// The vertices' current bones keep what the chains leave them. One column per bone of any of the shapes, then
 	// the chain bones.
@@ -541,6 +576,396 @@ McpToolResult MakePhysicsChains(OutfitStudioMcp& mcp, const json& args) {
 	return result;
 }
 
+// A [x, y, z] of args, given or not
+bool OptionalVector(const json& args, const char* name, Vector3& out) {
+	if (!McpArgs::Has(args, name))
+		return false;
+	out = VectorArg(args, name, Vector3());
+	return true;
+}
+
+// Whether a strand is one a chain's select asks for: {"tipY": [null, -3], "headDistance": [2, null], "side": "back"}
+bool SelectsStrand(const json& select, const PhysicsStrands::Strand& s, const Vector3& anchor) {
+	auto value = [&](const std::string& key, float& out) {
+		static const std::map<std::string, const Vector3 PhysicsStrands::Strand::*> points = {
+			{"tip", &PhysicsStrands::Strand::tip}, {"mean", &PhysicsStrands::Strand::mean}, {"low", &PhysicsStrands::Strand::low}, {"high", &PhysicsStrands::Strand::high}};
+		if (key == "headDistance")
+			out = s.headDistance;
+		else if (key == "tipHeadDistance")
+			out = s.tipHeadDistance;
+		else if (key == "vertices")
+			out = static_cast<float>(s.vertices.size());
+		else if (key == "top")
+			out = s.top;
+		else {
+			auto point = points.find(key.substr(0, key.size() - 1));
+			const size_t axis = std::string("XYZ").find(key.back());
+			if (point == points.end() || axis == std::string::npos)
+				return false;
+			out = (s.*point->second)[static_cast<int>(axis)];
+		}
+		return true;
+	};
+	for (auto& item : select.items()) {
+		if (item.key() == "side") {
+			const std::string side = McpArgs::String(select, "side");
+			if ((side == "left" && s.mean.x >= anchor.x) || (side == "right" && s.mean.x < anchor.x))
+				return false;
+			if (side != "left" && side != "right")
+				McpArgs::Wrong("side", "left or right");
+			continue;
+		}
+		const json& range = item.value();
+		float v = 0.0f;
+		if (item.key().size() < 2 || !value(item.key(), v))
+			throw McpToolError("select has no '" + item.key() + "'. It takes tip, mean, low and high with X, Y or Z, top, headDistance, tipHeadDistance, vertices and side.");
+		if (!range.is_array() || range.size() != 2 || !(range[0].is_null() || range[0].is_number()) || !(range[1].is_null() || range[1].is_number()))
+			McpArgs::Wrong(item.key().c_str(), "a range [least, most], with null for no limit");
+		if (v < 0.0f && (item.key() == "headDistance" || item.key() == "tipHeadDistance"))
+			throw McpToolError("Selecting strands by " + item.key() + " needs rootShape, the head they are measured from.");
+		if ((range[0].is_number() && v < range[0].get<float>()) || (range[1].is_number() && v > range[1].get<float>()))
+			return false;
+	}
+	return true;
+}
+
+// A chain of make_physics_chains' chains argument
+PhysicsStrands::Chain StrandChain(const json& spec, const PhysicsStrands::Mesh& mesh, const Vector3& anchor, float start, bool hasBody) {
+	if (!spec.is_object())
+		McpArgs::Wrong("chains", "a list of chains, each an object");
+	PhysicsStrands::Chain chain;
+	chain.name = McpArgs::String(spec, "name");
+	chain.strands = McpArgs::Ints(spec, "strands");
+	chain.hanging = McpArgs::Ints(spec, "hanging");
+	for (int s : chain.strands)
+		if (s < 0 || s >= static_cast<int>(mesh.strands.size()))
+			throw McpToolError("Chain '" + chain.name + "': there is no strand " + std::to_string(s) + ".");
+	for (int s : chain.hanging)
+		if (s < 0 || s >= static_cast<int>(mesh.hanging.size()))
+			throw McpToolError("Chain '" + chain.name + "': there is no hanging part " + std::to_string(s) + ".");
+	const json* selects[] = {McpArgs::Find(spec, "selectStrands"), McpArgs::Find(spec, "selectHanging")};
+	for (int i = 0; i < 2; i++) {
+		if (!selects[i])
+			continue;
+		if (!selects[i]->is_object())
+			McpArgs::Wrong(i ? "selectHanging" : "selectStrands", "an object of ranges");
+		auto& from = i ? mesh.hanging : mesh.strands;
+		for (size_t s = 0; s < from.size(); s++)
+			if (SelectsStrand(*selects[i], from[s], anchor))
+				(i ? chain.hanging : chain.strands).push_back(static_cast<int>(s));
+	}
+	if (chain.strands.empty() && chain.hanging.empty())
+		throw McpToolError("Chain '" + chain.name + "' has no strands: give strands, hanging, selectStrands or selectHanging.");
+
+	// Whole strands (tails, braids, buns) move right from where they start, loose hair takes over softly
+	const bool whole = chain.hanging.empty();
+	if (const json* path = McpArgs::Find(spec, "path")) {
+		if (!path->is_array() || path->empty())
+			McpArgs::Wrong("path", "a list of points [x, y, z]");
+		for (auto& p : *path)
+			chain.path.push_back(VectorArg({{"path", p}}, "path", Vector3()));
+	}
+	chain.start = McpArgs::Float(spec, "start", chain.path.empty() ? start : chain.path[0].z);
+	chain.joints = std::clamp(McpArgs::Int(spec, "joints", 0), 0, 20);
+	chain.jointSpacing = McpArgs::Float(spec, "jointSpacing", chain.jointSpacing);
+	chain.sideways = std::clamp(McpArgs::Float(spec, "sideways", whole ? 0.35f : chain.sideways), 0.01f, 1.0f);
+	chain.blendAbove = McpArgs::Float(spec, "blendAbove", chain.blendAbove);
+	chain.blendBelow = McpArgs::Float(spec, "blendBelow", whole ? 0.5f : chain.blendBelow);
+	chain.rootLength = chain.strandRootLength = 0.0f;
+	if (McpArgs::Has(spec, "rootLength"))
+		chain.rootLength = chain.strandRootLength = McpArgs::Float(spec, "rootLength", 0.0f);
+	chain.median = McpArgs::Bool(spec, "median", !whole);
+	if (const json* fade = McpArgs::Find(spec, "fade")) {
+		chain.fadeInner = McpArgs::Float(*fade, "inner", 3.0f);
+		chain.fadeOuter = McpArgs::Float(*fade, "outer", 8.5f);
+		chain.fadeTop = static_cast<float>(McpArgs::Number(*fade, "top"));
+	}
+	if (const json* hold = McpArgs::Find(spec, "hold")) {
+		if (!OptionalVector(*hold, "center", chain.holdCenter))
+			McpArgs::Wrong("hold", "an object with the center [x, y, z] of the tie");
+		chain.holdInner = McpArgs::Float(*hold, "inner", 0.6f);
+		chain.holdOuter = McpArgs::Float(*hold, "outer", 3.6f);
+	}
+	chain.clearance = McpArgs::Float(spec, "clearance", hasBody ? 1.2f : 0.0f);
+	chain.maxPush = McpArgs::Float(spec, "maxPush", chain.maxPush);
+	if (chain.clearance > 0.0f && !hasBody)
+		throw McpToolError("Chain '" + chain.name + "' has a clearance, which needs bodyShape.");
+	return chain;
+}
+
+json StrandJson(const PhysicsStrands::Strand& s, int id, bool hanging) {
+	auto point = [](const Vector3& p) { return json::array({RoundTo(p.x, 0.1f), RoundTo(p.y, 0.1f), RoundTo(p.z, 0.1f)}); };
+	json j = {{"id", id}, {"vertices", s.vertices.size()}, {"tip", point(s.tip)}, {"mean", point(s.mean)}, {"low", point(s.low)}, {"high", point(s.high)}, {"attached", s.attached}};
+	if (hanging) {
+		j["strand"] = s.piece;
+		j["top"] = RoundTo(s.top, 0.1f);
+	}
+	if (s.headDistance >= 0.0f) {
+		j["headDistance"] = RoundTo(s.headDistance, 0.1f);
+		j["tipHeadDistance"] = RoundTo(s.tipHeadDistance, 0.1f);
+	}
+	return j;
+}
+
+// Moves vertices of a shape in the skeleton's space, as one undo step
+void MoveVertices(OutfitStudioMcp& mcp, NiShape* shape, const std::vector<Vector3>& moves) {
+	OutfitProject& project = mcp.Project();
+	std::vector<Vector3> verts;
+	project.GetLiveVerts(shape, verts);
+	MatTransform toShape = project.GetWorkAnim()->GetTransformGlobalToShape(shape);
+	toShape.translation = Vector3();
+
+	UndoStateShape uss;
+	uss.shapeName = shape->name.get();
+	for (size_t v = 0; v < moves.size() && v < verts.size(); v++) {
+		if (moves[v].length() < 1e-4f)
+			continue;
+		uss.pointStartState[static_cast<int>(v)] = ::Mesh::TransformPosNifToMesh(verts[v]);
+		uss.pointEndState[static_cast<int>(v)] = ::Mesh::TransformPosNifToMesh(verts[v] + toShape.ApplyTransform(moves[v]));
+	}
+	if (uss.pointStartState.empty())
+		return;
+	UndoStateProject* usp = mcp.Session().Editor().undoHistory.PushState();
+	usp->undoType = UndoType::VertexPosition;
+	usp->usss.push_back(std::move(uss));
+	mcp.Session().ApplyUndoState(usp, false);
+}
+
+// make_physics_chains for hair made of strands: each follows the chain it is given to, weighted by where it is
+McpToolResult MakeStrandChains(OutfitStudioMcp& mcp, const json& args) {
+	OutfitProject& project = mcp.Project();
+	AnimInfo* anim = project.GetWorkAnim();
+	const std::vector<std::string> shapeNames = RiggedShapes(mcp, args);
+	const bool preview = McpArgs::Bool(args, "preview", false);
+	const std::string prefix = McpArgs::String(args, "prefix", "");
+	if (!preview && prefix.empty())
+		McpArgs::Wrong("prefix", "the start of the new bone names, e.g. the name of the hairstyle");
+	const std::string anchorName = McpArgs::String(args, "anchorBone", "NPC Head [Head]");
+	AnimBone* anchor = mcp.Skeleton().GetBonePtr(anchorName);
+	if (!anchor)
+		throw McpToolError("The skeleton has no bone '" + anchorName + "'.");
+	const Vector3 anchorPos = anchor->xformToGlobal.translation * McpBoneUnits(mcp);
+
+	std::vector<size_t> offsets;
+	const std::vector<Vector3> verts = VertsAtRest(mcp, shapeNames, &offsets);
+	std::vector<std::pair<int, int>> edges;
+	for (size_t i = 0; i < shapeNames.size(); i++) {
+		const size_t count = offsets[i + 1] - offsets[i];
+		const int first = static_cast<int>(offsets[i]);
+		for (auto& t : ShapeTriangles(mcp.Shape(shapeNames[i]))) {
+			if (t.p1 >= count || t.p2 >= count || t.p3 >= count)
+				continue;
+			edges.emplace_back(first + t.p1, first + t.p2);
+			edges.emplace_back(first + t.p2, first + t.p3);
+			edges.emplace_back(first + t.p3, first + t.p1);
+		}
+	}
+
+	std::vector<float> headDistance;
+	const std::string headName = McpArgs::String(args, "rootShape", "");
+	if (!headName.empty()) {
+		// Farther away than this hair hangs
+		constexpr float SearchRadius = 15.0f;
+		for (auto& point : MeshAnalysis::ClosestSurfacePoints(VertsAtRest(mcp, {headName}), ShapeTriangles(mcp.Shape(headName)), verts, SearchRadius))
+			headDistance.push_back(point.triangle < 0 ? FLT_MAX : point.distance);
+	}
+
+	const float cut = anchorPos.z + McpArgs::Float(args, "hangBelow", 0.7f);
+	const float start = anchorPos.z + 4.7f;
+	const PhysicsStrands::Mesh mesh = PhysicsStrands::FindStrands(verts, edges, headDistance, cut);
+
+	// The body the strands are moved away from
+	const std::string bodyName = McpArgs::String(args, "bodyShape", "");
+	std::vector<Vector3> bodyVerts, bodyNormals;
+	std::vector<Triangle> bodyTris;
+	PhysicsStrands::BodyDistance bodyDistance;
+	if (!bodyName.empty()) {
+		bodyVerts = VertsAtRest(mcp, {bodyName});
+		bodyTris = ShapeTriangles(mcp.Shape(bodyName));
+		bodyNormals.resize(bodyVerts.size());
+		for (auto& t : bodyTris) {
+			const Vector3 n = (bodyVerts[t.p2] - bodyVerts[t.p1]).cross(bodyVerts[t.p3] - bodyVerts[t.p1]);
+			for (int p : {t.p1, t.p2, t.p3})
+				bodyNormals[p] += n;
+		}
+		bodyDistance = [&](const std::vector<Vector3>& points, std::vector<float>& distances, std::vector<Vector3>& outward) {
+			constexpr float SearchRadius = 8.0f;
+			distances.assign(points.size(), SearchRadius);
+			outward.assign(points.size(), Vector3());
+			const auto closest = MeshAnalysis::ClosestSurfacePoints(bodyVerts, bodyTris, points, SearchRadius);
+			for (size_t i = 0; i < points.size(); i++) {
+				if (closest[i].triangle < 0)
+					continue;
+				const Triangle& t = bodyTris[closest[i].triangle];
+				const Vector3 at = bodyVerts[t.p1] * closest[i].u + bodyVerts[t.p2] * closest[i].v + bodyVerts[t.p3] * closest[i].w;
+				outward[i] = bodyNormals[t.p1] * closest[i].u + bodyNormals[t.p2] * closest[i].v + bodyNormals[t.p3] * closest[i].w;
+				outward[i].Normalize();
+				distances[i] = (points[i] - at).dot(outward[i]) < 0.0f ? -closest[i].distance : closest[i].distance;
+			}
+		};
+	}
+
+	std::vector<PhysicsStrands::Chain> chains;
+	if (const json* given = McpArgs::Find(args, "chains")) {
+		if (!given->is_array())
+			McpArgs::Wrong("chains", "a list of chains");
+		std::set<std::string> names;
+		for (auto& spec : *given) {
+			chains.push_back(StrandChain(spec, mesh, anchorPos, start, !bodyName.empty()));
+			if (!names.insert(chains.back().name).second)
+				throw McpToolError("Two chains are named '" + chains.back().name + "'.");
+		}
+	}
+	else {
+		chains = PhysicsStrands::PlanLooseHair(mesh, headDistance, anchorPos, start, anchorPos.z - 5.8f);
+		for (auto& chain : chains)
+			chain.clearance = bodyName.empty() ? 0.0f : 1.2f;
+	}
+
+	int maxInfluences = McpArgs::Int(args, "maxInfluences", 0);
+	if (maxInfluences <= 0) {
+		maxInfluences = McpInfluenceLimit(mcp, mcp.Shape(shapeNames[0]));
+		for (auto& name : shapeNames)
+			maxInfluences = std::min(maxInfluences, McpInfluenceLimit(mcp, mcp.Shape(name)));
+	}
+	const PhysicsStrands::Rig rig = PhysicsStrands::MakeRig(mesh, chains, bodyDistance, maxInfluences);
+
+	std::vector<std::vector<std::string>> boneNames;
+	std::vector<std::vector<Vector3>> joints;
+	McpToolResult result;
+	json chainList = json::array();
+	for (size_t c = 0; c < chains.size(); c++) {
+		const auto& made = rig.chains[c];
+		std::vector<std::string> names;
+		for (size_t j = 0; j < made.bones.size(); j++)
+			names.push_back((prefix.empty() ? "Chain" : prefix) + " " + chains[c].name + " " + std::to_string(j + 1));
+		json entry = {{"name", chains[c].name}, {"vertices", made.vertexCount}, {"bones", names}};
+		if (made.bones.empty())
+			entry["hint"] = "Its strands have too few vertices below the start height for a chain.";
+		else {
+			const int moving = static_cast<int>(made.joints.size()) - 1;
+			const auto s = PhysicsStrands::SuggestSettings(made.length, moving);
+			json points = json::array();
+			for (auto& j : made.bones)
+				points.push_back(McpVector(j));
+			entry["joints"] = points;
+			entry["length"] = RoundTo(made.length, 0.1f);
+			entry["movedOffBody"] = RoundTo(made.moved);
+			// As doubles, so they are written to an XML as short as they are here
+			auto round = [](float value, double places) { return std::round(value * places) / places; };
+			entry["settings"] = {{"mass", round(s.mass, 100.0)},
+								 {"inertia", round(s.inertia, 10.0)},
+								 {"linearDamping", round(s.linearDamping, 100.0)},
+								 {"angularDamping", round(s.angularDamping, 100.0)},
+								 {"limits", {round(s.swingX, 1000.0), round(s.swingY, 1000.0), round(s.twist, 1000.0)}}};
+		}
+		chainList.push_back(entry);
+		boneNames.push_back(std::move(names));
+		joints.push_back(made.bones);
+	}
+	result.data["chains"] = chainList;
+	size_t onHead = 0;
+	for (int c : rig.chain)
+		onHead += c < 0;
+	result.data["verticesWithoutChain"] = onHead;
+	if (headName.empty())
+		result.data["hint"] = "Without rootShape (a head mesh) it isn't known which strands start on the head, so none keep their roots there.";
+
+	if (preview) {
+		const int minVertices = McpArgs::Int(args, "minVertices", 30);
+		const size_t most = static_cast<size_t>(std::max(1, McpArgs::Int(args, "maxStrands", 150)));
+		size_t left = 0;
+		auto list = [&](const std::vector<PhysicsStrands::Strand>& strands, bool hanging) {
+			json entries = json::array();
+			for (size_t s = 0; s < strands.size(); s++) {
+				if (static_cast<int>(strands[s].vertices.size()) < minVertices || entries.size() >= most) {
+					left++;
+					continue;
+				}
+				json entry = StrandJson(strands[s], static_cast<int>(s), hanging);
+				const int c = rig.chain[strands[s].vertices[0]];
+				if (c >= 0)
+					entry["chain"] = chains[c].name;
+				entries.push_back(entry);
+			}
+			return entries;
+		};
+		result.data["strands"] = list(mesh.strands, false);
+		result.data["hanging"] = list(mesh.hanging, true);
+		result.data["strandsNotListed"] = left;
+		result.data["preview"] = true;
+		return result;
+	}
+	if (std::all_of(joints.begin(), joints.end(), [](const std::vector<Vector3>& j) { return j.empty(); }))
+		return result;
+
+	// Everything that can fail on the project's state comes before the first change
+	const bool moves = std::any_of(rig.offsets.begin(), rig.offsets.end(), [](const Vector3& o) { return o.length() > 1e-4f; });
+	if (moves) {
+		mcp.CheckPositionEdit();
+		if (mcp.Session().Editor().bEditSlider)
+			throw McpToolError("Strands are moved off the body in the base shape, which a slider in edit mode would be saved into. Leave it with set_slider_edit first.");
+		if (project.bPose)
+			throw McpToolError("Strands are moved off the body in the unposed shape. Clear the preview pose first.");
+	}
+	const std::vector<std::string> oldBones = RemoveOldChains(mcp, args, prefix);
+	if (!oldBones.empty())
+		result.data["replacedBones"] = oldBones;
+	AddChainBones(mcp, anchorName, boneNames, joints, shapeNames);
+
+	std::vector<std::string> chainBones;
+	for (auto& names : boneNames)
+		chainBones.insert(chainBones.end(), names.begin(), names.end());
+
+	// A chained strand follows the head and its chain only. What it had of other bones (the spine beside the neck)
+	// would hold it back.
+	size_t changed = 0;
+	for (size_t i = 0; i < shapeNames.size(); i++) {
+		const std::string& name = shapeNames[i];
+		const size_t count = offsets[i + 1] - offsets[i];
+		std::vector<std::string> own;
+		if (auto it = anim->shapeBones.find(name); it != anim->shapeBones.end())
+			own = it->second;
+		if (std::find(own.begin(), own.end(), anchorName) == own.end())
+			own.push_back(anchorName);
+		std::map<std::string, std::unordered_map<uint16_t, float>> changes;
+		for (size_t v = 0; v < count; v++) {
+			const auto& w = rig.weights[offsets[i] + v];
+			if (w.bones.empty() && rig.chain[offsets[i] + v] < 0)
+				continue;
+			const uint16_t index = static_cast<uint16_t>(v);
+			std::map<std::string, float> target;
+			target[anchorName] = w.keep;
+			for (auto& b : w.bones)
+				target[chainBones[b.first]] += b.second;
+			for (auto& bone : own)
+				target.emplace(bone, 0.0f);
+			for (auto& t : target) {
+				float before = 0.0f;
+				if (auto weights = anim->GetWeightsPtr(name, t.first))
+					if (auto it = weights->find(index); it != weights->end())
+						before = it->second;
+				if (std::fabs(before - t.second) > 1e-6f)
+					changes[t.first][index] = t.second;
+			}
+		}
+		changed += McpApplyWeights(mcp, mcp.Shape(name), changes);
+
+		// The roots carry no weights, but the chains hang on them: give the shapes the bones, so they are saved
+		for (auto& names : boneNames)
+			if (!names.empty() && anim->GetShapeBoneIndex(name, names[0]) < 0)
+				anim->AddShapeBone(name, names[0]);
+	}
+	result.data["changedWeights"] = changed;
+
+	if (moves)
+		for (size_t i = 0; i < shapeNames.size(); i++)
+			MoveVertices(mcp, mcp.Shape(shapeNames[i]), std::vector<Vector3>(rig.offsets.begin() + offsets[i], rig.offsets.begin() + offsets[i + 1]));
+
+	mcp.Session().UpdateAnimationGUI();
+	return result;
+}
+
 // The chains of the project's custom bones with names starting with prefix: from each bone whose parent isn't one of them
 // down to the end, following the only child
 std::vector<std::vector<std::string>> ChainsFromPrefix(AnimSkeleton& skeleton, AnimInfo* anim, const std::string& prefix) {
@@ -570,6 +995,87 @@ std::vector<std::vector<std::string>> ChainsFromPrefix(AnimSkeleton& skeleton, A
 		chains.push_back(std::move(chain));
 	}
 	return chains;
+}
+
+// Child element of an XML element, made when it isn't there
+tinyxml2::XMLElement* XmlChild(tinyxml2::XMLElement* parent, const char* name) {
+	tinyxml2::XMLElement* child = parent->FirstChildElement(name);
+	return child ? child : parent->InsertNewChildElement(name);
+}
+
+// Writes what a <bone-default> or <generic-constraint-default> leaves out of the values that other chains' settings change.
+// SMP starts each from the one before it in the file, so it would take theirs instead of the template's.
+void CompleteDefaults(tinyxml2::XMLElement* element, const std::vector<tinyxml2::XMLElement*>& templates, size_t profile, const std::vector<const char*>& names) {
+	static const std::map<std::string, float> smpLimits = {{"angularLowerLimit", 1.0f}, {"angularUpperLimit", -1.0f}}; // Free
+	for (const char* name : names) {
+		if (element->FirstChildElement(name))
+			continue;
+		const tinyxml2::XMLElement* source = nullptr;
+		for (size_t t = 0; t <= profile && t < templates.size(); t++)
+			if (auto* given = templates[t]->FirstChildElement(name))
+				source = given;
+		if (source) {
+			element->InsertEndChild(source->DeepClone(element->GetDocument()));
+			continue;
+		}
+		tinyxml2::XMLElement* made = element->InsertNewChildElement(name);
+		const auto limit = smpLimits.find(name);
+		const float value = limit != smpLimits.end() ? limit->second : 0.0f;
+		if (limit != smpLimits.end() || std::string(name) == "inertia")
+			for (const char* axis : {"x", "y", "z"})
+				made->SetAttribute(axis, value);
+		else
+			made->SetText(value);
+	}
+}
+
+// A number as short as it can be written without losing anything, 0.53 and not 0.52999997
+std::string XmlNumber(double value) {
+	return json(value).dump();
+}
+
+// Reads a number like SMP, with a decimal point or comma. tinyxml2 goes by the language of the UI.
+bool ReadXmlNumber(const char* text, double& value) {
+	if (!text)
+		return false;
+	std::string s = TrimString(text);
+	std::replace(s.begin(), s.end(), ',', '.');
+	if (!s.empty() && s[0] == '+')
+		s.erase(0, 1);
+	return std::from_chars(s.data(), s.data() + s.size(), value).ec == std::errc();
+}
+
+void SetXmlVector(tinyxml2::XMLElement* element, double x, double y, double z) {
+	element->SetAttribute("x", XmlNumber(x).c_str());
+	element->SetAttribute("y", XmlNumber(y).c_str());
+	element->SetAttribute("z", XmlNumber(z).c_str());
+}
+
+// Settings of a chain on top of its profile's <bone-default> or <generic-constraint-default>, as make_physics_chains
+// suggests them
+void ApplyChainSettings(const json& settings, tinyxml2::XMLElement* bone, tinyxml2::XMLElement* constraint) {
+	if (!settings.is_object())
+		return;
+	static const std::set<std::string> known = {"mass", "inertia", "linearDamping", "angularDamping", "limits"};
+	for (auto& item : settings.items())
+		if (!known.count(item.key()))
+			throw McpToolError("The settings of a chain have no '" + item.key() + "'. They take mass, inertia, linearDamping, angularDamping and limits.");
+	if (bone) {
+		for (const char* name : {"mass", "linearDamping", "angularDamping"})
+			if (McpArgs::Has(settings, name))
+				XmlChild(bone, name)->SetText(XmlNumber(McpArgs::Number(settings, name)).c_str());
+		if (McpArgs::Has(settings, "inertia")) {
+			const double inertia = McpArgs::Number(settings, "inertia");
+			SetXmlVector(XmlChild(bone, "inertia"), inertia, inertia, inertia);
+		}
+	}
+	if (constraint && McpArgs::Has(settings, "limits")) {
+		VectorArg(settings, "limits", Vector3()); // Throws when it isn't one
+		const json& limits = settings["limits"];
+		const double x = limits[0].get<double>(), y = limits[1].get<double>(), z = limits[2].get<double>();
+		SetXmlVector(XmlChild(constraint, "angularLowerLimit"), -x, -y, -z);
+		SetXmlVector(XmlChild(constraint, "angularUpperLimit"), x, y, z);
+	}
 }
 
 McpToolResult WritePhysicsXml(OutfitStudioMcp& mcp, const json& args) {
@@ -610,6 +1116,7 @@ McpToolResult WritePhysicsXml(OutfitStudioMcp& mcp, const json& args) {
 	struct ChainSpec {
 		std::vector<std::string> bones;
 		size_t profile = 0;
+		json settings;
 	};
 	std::vector<ChainSpec> chains;
 	if (const json* given = McpArgs::Find(args, "chains")) {
@@ -619,6 +1126,11 @@ McpToolResult WritePhysicsXml(OutfitStudioMcp& mcp, const json& args) {
 			ChainSpec spec;
 			spec.bones = McpArgs::Strings(c, "bones");
 			spec.profile = size_t(std::max(0, McpArgs::Int(c, "profile", 0)));
+			if (const json* settings = McpArgs::Find(c, "settings")) {
+				if (!settings->is_object())
+					McpArgs::Wrong("settings", "an object");
+				spec.settings = *settings;
+			}
 			if (spec.bones.size() < 2)
 				throw McpToolError("A chain needs a root and at least one bone that moves.");
 			chains.push_back(std::move(spec));
@@ -703,6 +1215,14 @@ McpToolResult WritePhysicsXml(OutfitStudioMcp& mcp, const json& args) {
 				throw McpToolError("The template has no <per-triangle-shape> to copy for '" + name + "'.");
 			XMLElement* copy = source->DeepClone(&doc)->ToElement();
 			copy->SetAttribute("name", name.c_str());
+			if (entry.is_object())
+				for (const char* value : {"margin", "penetration"})
+					if (McpArgs::Has(entry, value))
+						XmlChild(copy, value)->SetText(XmlNumber(McpArgs::Number(entry, value)).c_str());
+			// SMP also reads the misspelled name, which would count instead when it comes later
+			if (entry.is_object() && McpArgs::Has(entry, "penetration"))
+				if (XMLElement* misspelled = copy->FirstChildElement("prenetration"))
+					copy->DeleteChild(misspelled);
 			colliderElements.push_back(copy);
 			colliders.push_back(name);
 			auto it = anim->shapeBones.find(name);
@@ -718,13 +1238,25 @@ McpToolResult WritePhysicsXml(OutfitStudioMcp& mcp, const json& args) {
 		system->InsertEndChild(bone);
 	}
 
-	std::set<size_t> profilesUsed;
+	// Chains with the same profile and settings share their defaults
+	std::set<std::pair<size_t, std::string>> profilesUsed;
+	auto profileOf = [](const ChainSpec& c) { return std::make_pair(c.profile, c.settings.is_object() ? c.settings.dump() : std::string()); };
+	auto settingsOf = [](const std::pair<size_t, std::string>& p) { return p.second.empty() ? json() : json::parse(p.second); };
+	std::vector<const char*> changedBone, changedConstraint;
+	for (const char* name : {"mass", "inertia", "linearDamping", "angularDamping"})
+		if (std::any_of(chains.begin(), chains.end(), [name](const ChainSpec& c) { return c.settings.is_object() && c.settings.contains(name); }))
+			changedBone.push_back(name);
+	if (std::any_of(chains.begin(), chains.end(), [](const ChainSpec& c) { return c.settings.is_object() && c.settings.contains("limits"); }))
+		changedConstraint = {"angularLowerLimit", "angularUpperLimit"};
 	for (auto& c : chains)
-		profilesUsed.insert(c.profile);
-	for (size_t p : profilesUsed) {
-		system->InsertEndChild(boneDefaults[std::min(p, boneDefaults.size() - 1)]->DeepClone(&doc));
+		profilesUsed.insert(profileOf(c));
+	for (auto& p : profilesUsed) {
+		XMLElement* defaults = boneDefaults[std::min(p.first, boneDefaults.size() - 1)]->DeepClone(&doc)->ToElement();
+		ApplyChainSettings(settingsOf(p), defaults, nullptr);
+		CompleteDefaults(defaults, boneDefaults, p.first, changedBone);
+		system->InsertEndChild(defaults);
 		for (auto& c : chains) {
-			if (c.profile != p)
+			if (profileOf(c) != p)
 				continue;
 			for (size_t i = 1; i < c.bones.size(); i++) {
 				XMLElement* bone = doc.NewElement("bone");
@@ -794,11 +1326,14 @@ McpToolResult WritePhysicsXml(OutfitStudioMcp& mcp, const json& args) {
 		origin->SetAttribute("z", 0);
 	};
 
-	for (size_t p : profilesUsed) {
-		system->InsertEndChild(constraintDefaults[std::min(p, constraintDefaults.size() - 1)]->DeepClone(&doc));
+	for (auto& p : profilesUsed) {
+		XMLElement* defaults = constraintDefaults[std::min(p.first, constraintDefaults.size() - 1)]->DeepClone(&doc)->ToElement();
+		ApplyChainSettings(settingsOf(p), nullptr, defaults);
+		CompleteDefaults(defaults, constraintDefaults, p.first, changedConstraint);
+		system->InsertEndChild(defaults);
 		XMLElement* group = doc.NewElement("constraint-group");
 		for (auto& c : chains) {
-			if (c.profile != p)
+			if (profileOf(c) != p)
 				continue;
 			for (size_t i = 1; i < c.bones.size(); i++) {
 				XMLElement* constraint = doc.NewElement("generic-constraint");
@@ -857,23 +1392,169 @@ McpToolResult WritePhysicsXml(OutfitStudioMcp& mcp, const json& args) {
 	return result;
 }
 
-// What simulate_physics does with motions: plays them and reports how the bones and the mesh behave in each
-McpToolResult SimulateMotions(OutfitStudioMcp& mcp, const json& args, McpPhysicsRun& run) {
-	OutfitProject& project = mcp.Project();
+// Plays the motions of args on a run and returns the whole report
+json RunMotions(OutfitStudioMcp& mcp, const json& args, McpPhysicsRun& run, float fps) {
 	run.LoadMotions(McpArgs::Strings(args, "motions"), args);
 
 	Physics::MotionTestInput input;
-	input.nif = project.GetWorkNif();
-	input.anim = project.GetWorkAnim();
-	input.fps = std::clamp(McpArgs::Float(args, "fps", 60.0f), 20.0f, 240.0f);
+	input.nif = mcp.Project().GetWorkNif();
+	input.anim = mcp.Project().GetWorkAnim();
+	input.fps = std::clamp(fps, 20.0f, 240.0f);
 	input.verts = run.verts;
-	const std::vector<std::string> colliders = McpArgs::Strings(args, "colliders");
-	for (auto& name : colliders)
+	for (auto& name : McpArgs::Strings(args, "colliders"))
 		input.colliders.push_back(mcp.Shape(name));
 	for (auto& name : run.controller.AffectedShapes())
 		input.shapes.push_back(mcp.Shape(name));
+	return Physics::RunMotionTest(run.controller, run.script, input);
+}
 
-	json report = Physics::RunMotionTest(run.controller, run.script, input);
+// The settings a variant of simulate_physics changes in the physics XML. outColliders gets the names of its margins that
+// the XML has a collider for.
+std::string EditVariantXml(const std::string& text, const json& variant, std::set<std::string>& outColliders) {
+	using namespace tinyxml2;
+	XMLDocument doc;
+	if (doc.Parse(text.c_str(), text.size()) != XML_SUCCESS)
+		return text;
+
+	const bool scaleLimits = McpArgs::Has(variant, "limits");
+	const double limits = scaleLimits ? McpArgs::Number(variant, "limits") : 1.0;
+	const json* margins = McpArgs::Find(variant, "margins");
+	std::function<void(XMLElement*)> edit = [&](XMLElement* element) {
+		const std::string tag = element->Name();
+		if (tag == "angularLowerLimit" || tag == "angularUpperLimit") {
+			double value = 0.0;
+			for (const char* axis : {"x", "y", "z"})
+				if (scaleLimits && ReadXmlNumber(element->Attribute(axis), value))
+					element->SetAttribute(axis, XmlNumber(value * limits).c_str());
+		}
+		else if (tag == "bone-default" || (tag == "bone" && element->FirstChildElement())) {
+			// Also where the XML leaves it at the default
+			for (const char* name : {"linearDamping", "angularDamping"})
+				if (McpArgs::Has(variant, name))
+					XmlChild(element, name)->SetText(XmlNumber(McpArgs::Number(variant, name)).c_str());
+		}
+		else if (tag == "per-triangle-shape" && margins) {
+			const std::string name = element->Attribute("name") ? element->Attribute("name") : "";
+			if (margins->is_number())
+				XmlChild(element, "margin")->SetText(XmlNumber(margins->get<double>()).c_str());
+			else
+				for (auto& item : margins->items())
+					if (StringsEqualInsens(item.key().c_str(), name.c_str())) { // Like SMP
+						XmlChild(element, "margin")->SetText(XmlNumber(item.value().get<double>()).c_str());
+						outColliders.insert(item.key());
+					}
+		}
+		for (XMLElement* child = element->FirstChildElement(); child; child = child->NextSiblingElement())
+			edit(child);
+	};
+	if (XMLElement* system = doc.RootElement())
+		edit(system);
+	XMLPrinter printer;
+	doc.Print(&printer);
+	return printer.CStr();
+}
+
+// The numbers of a motion report that tell variants apart: per motion over all bones, longer chain parts counting more
+json MotionSummary(const json& report) {
+	const json& bones = report["bones"];
+	json motions = json::array();
+	double turn = 0.0;
+	double drift = 0.0;
+	std::string driftBone;
+	json invalid = json::array();
+	for (size_t m = 0; m < report["motions"].size(); m++) {
+		json entry = report["motions"][m];
+		entry.erase("seconds");
+		double chatter = 0.0, swing = 0.0, limit = 0.0, total = 0.0;
+		for (auto& bone : bones.items()) {
+			const json& b = bone.value()["motions"][m];
+			const double reach = std::max(0.1, bone.value()["reach"].get<double>());
+			chatter = std::max(chatter, b["chatter"].get<double>());
+			swing += b["swing"].get<double>() * reach;
+			limit += b["limit"].get<double>() * reach;
+			total += reach;
+		}
+		entry["chatter"] = chatter;
+		entry["swing"] = total > 0.0 ? std::round(swing / total * 10.0) / 10.0 : 0.0;
+		entry["limit"] = total > 0.0 ? std::round(limit / total * 100.0) / 100.0 : 0.0;
+		motions.push_back(entry);
+	}
+	for (auto& bone : bones.items()) {
+		if (bone.value().contains("invalid"))
+			invalid.push_back(bone.key());
+		for (auto& m : bone.value()["motions"])
+			turn = std::max(turn, m["turn"].get<double>());
+		const json& list = bone.value()["motions"];
+		if (!list.empty() && list.back()["drift"].get<double>() > drift) {
+			drift = list.back()["drift"].get<double>();
+			driftBone = bone.key();
+		}
+	}
+	json summary = {{"motions", motions}, {"turn", turn}, {"drift", drift}};
+	if (!driftBone.empty())
+		summary["driftBone"] = driftBone;
+	if (!invalid.empty())
+		summary["invalid"] = invalid;
+	return summary;
+}
+
+// simulate_physics with variants: the same motions for each, with other settings, frame rates or bodies
+McpToolResult SimulateVariants(OutfitStudioMcp& mcp, const json& args, McpPoseScope& pose) {
+	const json& variants = *McpArgs::Find(args, "variants");
+	if (!variants.is_array() || variants.empty())
+		McpArgs::Wrong("variants", "a list of variants, each an object");
+	if (McpArgs::Strings(args, "motions").empty())
+		throw McpToolError("variants need motions, e.g. [\"rest\", \"head\", \"turn\", \"run\", \"rest\"].");
+	static const std::set<std::string> known = {"name", "xml", "limits", "margins", "linearDamping", "angularDamping", "fps", "bodyFile", "sliderValues", "preset", "presetWeight"};
+	for (auto& variant : variants) {
+		if (!variant.is_object())
+			McpArgs::Wrong("variants", "a list of variants, each an object");
+		for (auto& item : variant.items())
+			if (!known.count(item.key()))
+				throw McpToolError("A variant has no '" + item.key() + "'.");
+		if (const json* margins = McpArgs::Find(variant, "margins"))
+			if (!margins->is_number() && (!margins->is_object() || std::any_of(margins->begin(), margins->end(), [](const json& m) { return !m.is_number(); })))
+				McpArgs::Wrong("margins", "a number, or an object of numbers by collider name");
+	}
+
+	McpToolResult result;
+	json list = json::array();
+	for (size_t i = 0; i < variants.size(); i++) {
+		const json& variant = variants[i];
+		json entry = {{"name", McpArgs::String(variant, "name", "variant " + std::to_string(i + 1))}};
+
+		McpSliderValueScope sliders(mcp.Project());
+		if (McpHasSliderValuesArg(variant)) {
+			sliders.Zero();
+			sliders.Set(McpSliderValuesArg(mcp, variant));
+		}
+		pose.Set("none");
+		const std::string xml = McpArgs::String(variant, "xml", McpArgs::String(args, "xml", ""));
+		std::set<std::string> colliders;
+		McpPhysicsRun run(mcp, xml.empty() ? "" : McpFilePath(xml), [&](const std::string& text) { return EditVariantXml(text, variant, colliders); });
+		if (const json* margins = McpArgs::Find(variant, "margins"); margins && margins->is_object())
+			for (auto& item : margins->items())
+				if (!colliders.count(item.key()))
+					throw McpToolError("No physics XML has a <per-triangle-shape> named '" + item.key() + "' to set the margin of.");
+		if (McpArgs::Has(variant, "bodyFile"))
+			entry["bodyShapes"] = run.UseShapesOf(McpFilePath(McpArgs::String(variant, "bodyFile")));
+		if (!run.warnings.empty())
+			entry["warnings"] = run.warnings;
+		if (run.systems == 0) {
+			entry["hint"] = "Nothing to simulate: no physics XML is linked or found.";
+			list.push_back(entry);
+			continue;
+		}
+		entry.update(MotionSummary(RunMotions(mcp, args, run, McpArgs::Float(variant, "fps", McpArgs::Float(args, "fps", 60.0f)))));
+		list.push_back(entry);
+	}
+	result.data["variants"] = list;
+	return result;
+}
+
+// What simulate_physics does with motions: plays them and reports how the bones and the mesh behave in each
+McpToolResult SimulateMotions(OutfitStudioMcp& mcp, const json& args, McpPhysicsRun& run) {
+	json report = RunMotions(mcp, args, run, McpArgs::Float(args, "fps", 60.0f));
 
 	McpToolResult result;
 	result.data["fps"] = report["fps"];
@@ -909,6 +1590,8 @@ McpToolResult SimulatePhysics(OutfitStudioMcp& mcp, const json& args) {
 	const std::string xmlOverride = McpArgs::String(args, "xml", "");
 	McpPoseScope pose(mcp);
 	pose.Set("none");
+	if (McpArgs::Has(args, "variants"))
+		return SimulateVariants(mcp, args, pose);
 
 	McpPhysicsRun run(mcp, xmlOverride.empty() ? "" : McpFilePath(xmlOverride));
 	Physics::Controller& controller = run.controller;
@@ -1117,7 +1800,7 @@ McpToolResult SimulatePhysics(OutfitStudioMcp& mcp, const json& args) {
 
 } // namespace
 
-McpPhysicsRun::McpPhysicsRun(OutfitStudioMcp& inMcp, const std::string& xmlPath)
+McpPhysicsRun::McpPhysicsRun(OutfitStudioMcp& inMcp, const std::string& xmlPath, const XmlEdit& xmlEdit)
 	: mcp(inMcp) {
 	OutfitProject& project = mcp.Project();
 	Physics::XmlStreamResolver resolver;
@@ -1130,6 +1813,15 @@ McpPhysicsRun::McpPhysicsRun(OutfitStudioMcp& inMcp, const std::string& xmlPath)
 		};
 	else
 		resolver = [&project](const std::string& link) { return project.GetPhysicsXmlStream(link); };
+	if (xmlEdit)
+		resolver = [resolver, xmlEdit](const std::string& link) -> std::unique_ptr<std::istream> {
+			auto stream = resolver(link);
+			if (!stream)
+				return nullptr;
+			std::ostringstream text;
+			text << stream->rdbuf();
+			return std::make_unique<std::istringstream>(xmlEdit(text.str()));
+		};
 
 	// Links of the shapes; with a file given, every outfit shape is linked to it
 	Physics::ShapePhysicsFileMap links = project.shapePhysicsFiles;
@@ -1161,6 +1853,28 @@ McpPhysicsRun::McpPhysicsRun(OutfitStudioMcp& inMcp, const std::string& xmlPath)
 }
 
 McpPhysicsRun::~McpPhysicsRun() = default;
+
+std::vector<std::string> McpPhysicsRun::UseShapesOf(const std::string& nifPath) {
+	NifFile nif;
+	if (nif.Load(std::filesystem::u8path(nifPath)) != 0)
+		throw McpToolError("Can't read the NIF '" + nifPath + "'.");
+	std::vector<std::string> found;
+	for (auto* shape : nif.GetShapes()) {
+		auto loaded = verts.find(shape->name.get());
+		if (loaded == verts.end())
+			continue;
+		std::vector<Vector3> other;
+		nif.GetVertsForShape(shape, other);
+		if (other.size() != loaded->second.size())
+			throw McpToolError("The shape '" + loaded->first + "' has " + std::to_string(other.size()) + " vertices in '" + nifPath + "' and " + std::to_string(loaded->second.size()) + " in the project.");
+		loaded->second = other;
+		controller.SetShapeVertices(loaded->first, other);
+		found.push_back(loaded->first);
+	}
+	if (found.empty())
+		throw McpToolError("No shape of '" + nifPath + "' has the name of a loaded shape.");
+	return found;
+}
 
 void McpPhysicsRun::LoadMotions(const std::vector<std::string>& motions, const json& args) {
 	for (auto& motion : motions)
@@ -1257,7 +1971,12 @@ void AddPhysicsTools(OutfitStudioMcp& mcp) {
 		"history (an automatic snapshot is taken), the weights are one undo step. Then write_physics_xml writes the XML "
 		"and simulate_physics tests it. Parts it can't find on its own (braids that start on the crown, jewelry, bead "
 		"curtains) are rigged by hand with add_custom_bone (globalPosition) and set_weights; get_guide physics-chains "
-		"has the whole workflow.";
+		"has the whole workflow. "
+		"For hair made of separate strands or cards, mode strands gives better results than that: every strand follows one "
+		"chain, picked by where it hangs, and is weighted only by where it is, so nothing stretches sideways and layers move "
+		"together. Without chains it plans the front left, front right and back of loose hair; a preview lists all strands with "
+		"their positions, and chains then assigns them, e.g. a ponytail from its tie. With bodyShape it also moves the strands "
+		"a little away from the body (one undo step per shape) and it suggests settings per chain for write_physics_xml.";
 	chains.inputSchema = McpSchema(
 		{
 			{"shape", McpProp("string", "Shape to rig")},
@@ -1292,9 +2011,26 @@ void AddPhysicsTools(OutfitStudioMcp& mcp) {
 			{"maxInfluences", McpProp("integer", "Most bones per vertex. Default what each shape keeps when saved: 4, Starfield 8 or the bones per vertex the shape is locked to.")},
 			{"replace", McpProp("boolean", "Delete bones named '<prefix> ...' from an earlier run first, their weights going to the bone they hang on. Default false, which refuses.")},
 			{"preview", McpProp("boolean", "Only find and report the chains. Default false.")},
+			{"mode", {{"type", "string"}, {"enum", {"parts", "strands"}}, {"description", "parts measures how far the mesh hangs from its roots, strands assigns separate strands to chains. Default strands when chains is given, else parts. strands uses shape(s), prefix, anchorBone, rootShape, hangBelow (default 0.7), minVertices, maxInfluences, replace and preview of the arguments above, and the ones below."}}},
+			{"chains", {{"type", "array"}, {"items", {{"type", "object"}}}, {"description",
+				"Strands mode: the chains, each {name, and its strands}: strands (whole pieces by id from the preview: ponytails, braids, buns), hanging (parts that hang below hangBelow by id: loose "
+				"hair, which stays on the head above), selectStrands or selectHanging (ranges [least, most] or null for no limit, all have to match: tipX, tipY, tipZ, the same with mean, low and high, "
+				"top, headDistance, tipHeadDistance, vertices, and side left or right). The first chain that takes a strand gets it, whole pieces first. Strands in no chain stay on the head. "
+				"Optional: start (height of the first moving joint; default 4.7 above the anchor, or where path starts. Hanging parts are followed below hangBelow only, so their chain starts at most about 1.5 above it: raise hangBelow too to start higher), path (points the chain runs through at its start, e.g. from the tie over the bend "
+				"of a ponytail), joints (default one per jointSpacing 5.3, 2 to 8), sideways (0 to 1, how much the distance from the chain sideways counts against the height; 1 for a braid lying around "
+				"the head), blendAbove and blendBelow (in joints, how the chain takes over from the head; default 0.5, and below 1.5 for hanging parts, 0.5 for whole strands), rootLength (strands that "
+				"start on the head keep their roots there over this length), hold {center, inner 0.6, outer 3.6} (the roots of a tail stay in its tie), fade {top, inner 3, outer 8.5} (strands that start "
+				"above height top are hair combed into the tail: they follow it near the chain and fade to the head), median, clearance (1.2 with bodyShape) and maxPush (1.5). Heights and points are global."}}},
+			{"bodyShape", McpProp("string", "Strands mode: a body (collision) mesh to keep the strands clear of at rest, so the physics doesn't start inside it. A body with large shapes leaves room for all.")},
+			{"maxStrands", McpProp("integer", "Strands mode: most strands a preview lists, largest first; minVertices leaves out small ones. Default 150.")},
 		},
 		{});
-	chains.handler = [&mcp](const json& args) { return MakePhysicsChains(mcp, args); };
+	chains.handler = [&mcp](const json& args) {
+		const std::string mode = McpArgs::String(args, "mode", McpArgs::Has(args, "chains") ? "strands" : "parts");
+		if (mode != "parts" && mode != "strands")
+			McpArgs::Wrong("mode", "parts or strands");
+		return mode == "strands" ? MakeStrandChains(mcp, args) : MakePhysicsChains(mcp, args);
+	};
 	mcp.AddTool(std::move(chains));
 
 	McpTool xml;
@@ -1314,10 +2050,10 @@ void AddPhysicsTools(OutfitStudioMcp& mcp) {
 			{"path", McpProp("string", "XML file to write")},
 			{"template", McpProp("string", "XML whose settings are copied")},
 			{"prefixes", McpStringList("Find the chains among the custom bones starting with these, e.g. the prefix of make_physics_chains")},
-			{"chains", {{"type", "array"}, {"description", "Chains as {bones: [root, ..., tip], profile}, instead of or with prefixes. The root doesn't move; it can be a custom bone or a skeleton bone like the head."}}},
+			{"chains", {{"type", "array"}, {"description", "Chains as {bones: [root, ..., tip], profile, settings}, instead of or with prefixes. The root doesn't move; it can be a custom bone or a skeleton bone like the head. settings go on top of the profile: {mass, inertia, linearDamping, angularDamping, limits: [x, y, z]} with the largest angles of the joints in radians, like make_physics_chains suggests in strands mode."}}},
 			{"profiles", {{"type", "object"}, {"description", "Profile number by chain root bone, e.g. {\"Hair Back 1\": 1}. Default 0."}}},
 			{"perVertexShapes", McpStringList("Names of the simulated shapes, also of shapes in other files (e.g. the elf variant). Default the loaded shapes weighted to a chain.")},
-			{"perTriangleShapes", {{"type", "array"}, {"description", "Colliders: names, or {name, like} to copy the template collider 'like'"}}},
+			{"perTriangleShapes", {{"type", "array"}, {"description", "Colliders: names, or {name, like, margin, penetration} to copy the template collider 'like' and set its margin and penetration"}}},
 			{"kinematicBones", McpStringList("More bones to declare without mass, e.g. the bones of colliders in other files")},
 			{"alignFrames", McpProp("boolean", "Turn each joint's constraint frame so its -Z runs along the strand below the joint, so the template's limits (meant for hair hanging down: Z twist, X and Y swing) mean the same for parts sticking out, like a ponytail. Default false, the template's frames.")},
 			{"overwrite", McpProp("boolean", "Replace an existing file. Default false.")},
@@ -1351,6 +2087,12 @@ void AddPhysicsTools(OutfitStudioMcp& mcp) {
 		{"motions", McpPhysicsRun::MotionsSchema()},
 		{"animations", McpPhysicsRun::AnimationsSchema()},
 		{"colliders", McpStringList("With motions: shapes the mesh shouldn't go into, e.g. the body collider, for inBody and maxDepth")},
+		{"variants", {{"type", "array"}, {"items", {{"type", "object"}}}, {"description",
+			"With motions: run them once per variant and only compare, e.g. [{\"name\": \"now\"}, {\"name\": \"tighter\", \"limits\": 0.65}, {\"name\": \"large body, 30 fps\", \"bodyFile\": \"D:\\\\big.nif\", \"fps\": 30}]. "
+			"A variant changes the physics XML in memory: limits multiplies the angular limits of the joints, margins sets the margin of the colliders (a number, or an "
+			"object by collider name), linearDamping and angularDamping set those of the bones. xml uses another file, fps another frame rate, bodyFile the vertices of the shapes with the same names in "
+			"another NIF (a body collider built with another preset), sliderValues or preset (with presetWeight) the shapes at those slider values. Each gives per motion the worst "
+			"chatter, the average swing and limit, stretch, maxStretch and inBody, and over all of them turn, drift after the last motion and the bone with the most."}}},
 		{"fps", McpProp("number", "With motions: frame rate of the game, 20 to 240. Below the min-fps of FSMP's configs.json (60) each frame is simulated in several steps. Default 60.")},
 		{"settle", McpProp("number", "Without motions: seconds to settle first. Default 2.")},
 		{"duration", McpProp("number", "Seconds of turning. Default 3.")},

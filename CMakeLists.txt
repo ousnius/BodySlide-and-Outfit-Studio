@@ -389,6 +389,7 @@ add_library(bsos_core STATIC
 	src/files/MaterialFile.cpp
 	src/files/ObjFile.cpp
 	src/files/PhysicsXmlFile.cpp
+	src/files/PluginHeadParts.cpp
 	src/files/SFLayeredMaterial.cpp
 	src/files/SFMaterialDatabase.cpp
 	src/files/SFMaterialFile.cpp
@@ -416,6 +417,7 @@ add_library(bsos_core STATIC
 	src/components/MeshRefine.cpp
 	src/components/NormalGenLayers.cpp
 	src/components/PhysicsChains.cpp
+	src/components/PhysicsStrands.cpp
 	src/components/PoseData.cpp
 	src/components/PoseDataHkx.cpp
 	src/components/PoseDataJson.cpp
@@ -668,8 +670,10 @@ if(BSOS_BUILD_TESTS)
 		tests/MeshRefineTest.cpp
 		tests/OutfitProjectTest.cpp
 		tests/PhysicsChainsTest.cpp
+		tests/PhysicsStrandsTest.cpp
 		tests/PhysicsWorldSettingsTest.cpp
 		tests/PhysicsXmlFileTest.cpp
+		tests/PluginHeadPartsTest.cpp
 		tests/PoseDataJsonTest.cpp
 		tests/PoseFitTest.cpp
 		tests/PoseMathTest.cpp

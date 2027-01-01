@@ -72,6 +72,9 @@
     <ClInclude Include="src\files\PhysicsXmlFile.h">
       <Filter>Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\files\PluginHeadParts.h">
+      <Filter>Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\files\SFMaterialResolver.h">
       <Filter>Files</Filter>
     </ClInclude>
@@ -401,10 +404,16 @@
     <ClCompile Include="tests\PhysicsChainsTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\PhysicsStrandsTest.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\PhysicsWorldSettingsTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\PhysicsXmlFileTest.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\PluginHeadPartsTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MaskTransferTest.cpp">
@@ -465,6 +474,9 @@
       <Filter>Files</Filter>
     </ClCompile>
     <ClCompile Include="src\files\PhysicsXmlFile.cpp">
+      <Filter>Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\files\PluginHeadParts.cpp">
       <Filter>Files</Filter>
     </ClCompile>
     <ClCompile Include="src\files\SFMaterialResolver.cpp">
@@ -594,6 +606,9 @@
       <Filter>Components</Filter>
     </ClCompile>
     <ClCompile Include="src\components\PhysicsChains.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\components\PhysicsStrands.cpp">
       <Filter>Components</Filter>
     </ClCompile>
     <ClCompile Include="src\components\AddOnSliders.cpp">
