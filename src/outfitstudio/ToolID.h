@@ -25,5 +25,6 @@ enum class ToolID {
 	MoveVertex,
 	Transform,
 	Pivot,
-	VertexEdit
+	VertexEdit,
+	OriginRadius
 };

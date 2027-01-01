@@ -33,6 +33,7 @@ public:
 	void OnAnimationChanged() override;
 	void OnPartitionsChanged() override;
 	void OnShapeDeleting(nifly::NiShape* shape) override;
+	void OnShapeTopologyChanging(const std::string& shapeName) override;
 	void DeleteSlidersForMerge(bool keepSliders, bool keepZaps) override;
 
 private:

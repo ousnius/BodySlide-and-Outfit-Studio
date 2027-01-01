@@ -284,6 +284,7 @@ void wxGLPanel::EndBrushStroke() {
 
 		if (transformMode)
 			ShowTransformTool();
+		UpdateAttachedPivot();
 
 		if (segmentMode) {
 			os->segPartEditor->ShowSegment();
@@ -331,6 +332,7 @@ bool wxGLPanel::SelectVertex(const wxPoint& screenPos) {
 
 	if (transformMode)
 		ShowTransformTool();
+	UpdateAttachedPivot();
 
 	return true;
 }
@@ -574,6 +576,7 @@ void wxGLPanel::UpdateEdgeSlide(const wxPoint& screenPos) {
 	gls.SetCenterCursor(newPositionModel);
 	gls.AddVisSeg(m->TransformPosMeshToModel(edgeSlideStartPosition), m->TransformPosMeshToModel(targetPosition), "seghilite");
 	gls.ShowCursor(true);
+	MarkAttachedPivotDirty(mouseDownMeshName);
 }
 
 void wxGLPanel::EndEdgeSlide() {
@@ -1018,6 +1021,7 @@ void wxGLPanel::UpdateMoveVertex(const wxPoint& screenPos) {
 		m->verts[mouseDownMirrorPoint] = mp;
 		gls.ShowMirrorPointCursor(mp, m);
 	}
+	MarkAttachedPivotDirty(mouseDownMeshName);
 }
 
 void wxGLPanel::EndMoveVertex() {
