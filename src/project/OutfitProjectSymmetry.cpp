@@ -16,6 +16,7 @@ See the included LICENSE file
 #include <limits>
 #include <regex>
 #include <sstream>
+#include <unordered_map>
 #include <wx/log.h>
 
 using namespace nifly;
@@ -96,43 +97,137 @@ void OutfitProject::MatchSymmetricBoneNames(std::vector<std::pair<std::string, s
 	AnimInfo::MatchSymmetricBoneNames(bones, pairs, singles);
 }
 
+static float ValueDistance(const Vector3& v1, const Vector3& v2) {
+	return (v1 - v2).length();
+}
+
+static float ValueDistance(float v1, float v2) {
+	return std::fabs(v1 - v2);
+}
+
+namespace {
+struct ValueHash {
+	size_t operator()(float v) const { return std::hash<float>()(v); }
+	size_t operator()(const Vector3& v) const {
+		size_t h = (*this)(v.x);
+		h = h * 31 + (*this)(v.y);
+		return h * 31 + (*this)(v.z);
+	}
+};
+} // namespace
+
+// The different values in vals and how often each occurs. If there are more than maxValues, the frequent
+// ones are kept, and evenly spaced ones of the rest stand for all of the rest.
+template<typename T>
+static std::vector<std::pair<T, double>> CountValues(const std::vector<T>& vals, size_t maxValues) {
+	std::vector<std::pair<T, double>> counts;
+	std::unordered_map<T, size_t, ValueHash> indices;
+	for (const T& v : vals) {
+		auto it = indices.emplace(v, counts.size());
+		if (it.second)
+			counts.emplace_back(v, 0.0);
+		counts[it.first->second].second += 1.0;
+	}
+	if (counts.size() <= maxValues)
+		return counts;
+
+	std::stable_sort(counts.begin(), counts.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+
+	// Less than maxValues can be this frequent, so there's always room for some of the rest
+	size_t kept = 0;
+	while (counts[kept].second * maxValues > vals.size())
+		++kept;
+
+	const size_t slots = maxValues - kept;
+	const size_t step = (counts.size() - kept + slots - 1) / slots;
+	std::vector<std::pair<T, double>> sampled(counts.begin(), counts.begin() + kept);
+	double restCount = 0.0;
+	double sampledCount = 0.0;
+	for (size_t i = kept; i < counts.size(); ++i) {
+		restCount += counts[i].second;
+		if ((i - kept) % step == 0) {
+			sampledCount += counts[i].second;
+			sampled.push_back(counts[i]);
+		}
+	}
+	for (size_t i = kept; i < sampled.size(); ++i)
+		sampled[i].second *= restCount / sampledCount;
+	return sampled;
+}
+
+// Compares each value of one weld set with each value of another. Returns true if any two differ, and
+// sets avgErr to the average distance of those that do.
+template<typename T>
+static bool CompareWeldSetValues(const std::vector<T>& vals1, const std::vector<T>& vals2, float& avgErr) {
+	constexpr size_t maxPairs = 256 * 256;
+	if (vals1.size() * vals2.size() <= maxPairs) {
+		float err = 0.0f;
+		int errCount = 0;
+		for (const T& v1 : vals1)
+			for (const T& v2 : vals2)
+				if (v1 != v2) {
+					err += ValueDistance(v1, v2);
+					++errCount;
+				}
+		if (errCount)
+			avgErr = err / errCount;
+		return errCount != 0;
+	}
+
+	// There are millions of pairs in huge weld sets, so only different values are compared. If there are
+	// too many of those as well, the average is an estimate. More than one value is left in that case, so
+	// an asymmetry is always found.
+	constexpr size_t maxValues = 512;
+	const auto counts1 = CountValues(vals1, maxValues);
+	const auto counts2 = CountValues(vals2, maxValues);
+	double err = 0.0;
+	double errCount = 0.0;
+	for (const auto& c1 : counts1)
+		for (const auto& c2 : counts2)
+			if (c1.first != c2.first) {
+				const double pairs = c1.second * c2.second;
+				err += ValueDistance(c1.first, c2.first) * pairs;
+				errCount += pairs;
+			}
+	if (errCount > 0.0)
+		avgErr = static_cast<float>(err / errCount);
+	return errCount > 0.0;
+}
+
 void OutfitProject::FindVertexAsymmetries(NiShape* shape, const SymmetricVertices& symverts, const Mesh::WeldVertsType& weldVerts, VertexAsymmetries& r) {
 	// Get shape's vertices
 	std::vector<Vector3> verts;
 	workNif.GetVertsForShape(shape, verts);
-	int nVerts = static_cast<int>(shape->GetNumVertices());
 
-	// Create welded-vertex set for every vertex
-	std::vector<std::vector<int>> weldSets(nVerts);
-	for (int vi = 0; vi < nVerts; ++vi)
-		Mesh::GetWeldSet(weldVerts, vi, weldSets[vi]);
+	// Create welded-vertex sets for both points of every match.  Each weld
+	// set is only in one match, so this doesn't copy any of them repeatedly.
+	int nMatches = static_cast<int>(symverts.matches.size());
+	std::vector<std::vector<int>> weldSets1(nMatches), weldSets2(nMatches);
+	for (int mpi = 0; mpi < nMatches; ++mpi) {
+		Mesh::GetWeldSet(weldVerts, symverts.matches[mpi].first, weldSets1[mpi]);
+		Mesh::GetWeldSet(weldVerts, symverts.matches[mpi].second, weldSets2[mpi]);
+	}
 
 	// Initialize global result arrays
-	int nMatches = static_cast<int>(symverts.matches.size());
 	r.positions.resize(nMatches, false);
 	r.anyslider.resize(nMatches, false);
 	r.anybone.resize(nMatches, false);
 	r.poserr.resize(nMatches, 0.0f);
 
 	// Find position asymmetries
+	std::vector<Vector3> vals1, vals2;
 	for (int mpi = 0; mpi < nMatches; ++mpi) {
-		bool asym = false;
-		float err = 0.0f;
-		int errCount = 0;
-		for (int p1 : weldSets[symverts.matches[mpi].first]) {
-			Vector3 v1 = verts[p1];
-			v1.x = -v1.x;
-			for (int p2 : weldSets[symverts.matches[mpi].second])
-				if (v1 != verts[p2]) {
-					asym = true;
-					err += (v1 - verts[p2]).length();
-					++errCount;
-				}
+		vals1.clear();
+		for (int p1 : weldSets1[mpi]) {
+			vals1.push_back(verts[p1]);
+			vals1.back().x = -vals1.back().x;
 		}
-		if (asym) {
+		vals2.clear();
+		for (int p2 : weldSets2[mpi])
+			vals2.push_back(verts[p2]);
+
+		if (CompareWeldSetValues(vals1, vals2, r.poserr[mpi]))
 			r.positions[mpi] = true;
-			r.poserr[mpi] = err / errCount;
-		}
 	}
 
 	// Find position slider asymmetries
@@ -153,40 +248,30 @@ void OutfitProject::FindVertexAsymmetries(NiShape* shape, const SymmetricVertice
 
 		// Main loop through matches (for sliders).
 		for (int mpi = 0; mpi < nMatches; ++mpi) {
-			bool asym = false;
-			float err = 0.0f;
-			int errCount = 0;
-
-			// Loop through weld set of match's first point
-			for (int p1 : weldSets[symverts.matches[mpi].first]) {
-				// Get p1's diff
+			// Get the mirrored diffs of the weld set of match's first point
+			vals1.clear();
+			for (int p1 : weldSets1[mpi]) {
 				Vector3 p1diff;
 				auto dit1 = diffSet->find(p1);
 				if (dit1 != diffSet->end())
 					p1diff = dit1->second;
 				p1diff.x = -p1diff.x;
-
-				// Loop through weld set of match's second point
-				for (int p2 : weldSets[symverts.matches[mpi].second]) {
-					// Get p2's diff
-					Vector3 p2diff;
-					auto dit2 = diffSet->find(p2);
-					if (dit2 != diffSet->end())
-						p2diff = dit2->second;
-
-					// Check for asymmetry
-					if (p1diff != p2diff) {
-						asym = true;
-						err += (p1diff - p2diff).length();
-						++errCount;
-					}
-				}
+				vals1.push_back(p1diff);
 			}
 
-			// If this match had an asymmetry, record it
-			if (asym) {
+			// Get the diffs of the weld set of match's second point
+			vals2.clear();
+			for (int p2 : weldSets2[mpi]) {
+				Vector3 p2diff;
+				auto dit2 = diffSet->find(p2);
+				if (dit2 != diffSet->end())
+					p2diff = dit2->second;
+				vals2.push_back(p2diff);
+			}
+
+			// If this match has an asymmetry, record it
+			if (CompareWeldSetValues(vals1, vals2, differr[mpi])) {
 				aflags[mpi] = true;
-				differr[mpi] = err / errCount;
 				sliderasym = true;
 				r.anyslider[mpi] = true;
 			}
@@ -210,6 +295,14 @@ void OutfitProject::FindVertexAsymmetries(NiShape* shape, const SymmetricVertice
 	AnimSkin& skin = workAnim.shapeSkinning[shape->name.get()];
 
 	// Find bone weight asymmetries
+	std::vector<float> p1b1w, p1b2w, p2b1w, p2b2w;
+	auto getWeights = [](const std::unordered_map<uint16_t, float>& boneWeights, const std::vector<int>& points, std::vector<float>& weights) {
+		weights.clear();
+		for (int p : points) {
+			auto wit = boneWeights.find(p);
+			weights.push_back(wit != boneWeights.end() ? wit->second : 0.0f);
+		}
+	};
 	std::unordered_map<uint16_t, float> dummyWeights;
 	for (int bpi = 0; bpi < nbPairs + nbSingles; ++bpi) {
 		// Get the names of our one or two bones
@@ -239,60 +332,22 @@ void OutfitProject::FindVertexAsymmetries(NiShape* shape, const SymmetricVertice
 
 		// Main loop through matches for a bone or bone pair.
 		for (int mpi = 0; mpi < nMatches; ++mpi) {
-			bool asym1 = false, asym2 = false;
-			float werr1 = 0.0f, werr2 = 0.0f;
-			int werr1count = 0, werr2count = 0;
+			// Find weights of the weld sets of both points for bone 1 and bone 2
+			getWeights(b1w, weldSets1[mpi], p1b1w);
+			getWeights(b2w, weldSets1[mpi], p1b2w);
+			getWeights(b1w, weldSets2[mpi], p2b1w);
+			getWeights(b2w, weldSets2[mpi], p2b2w);
 
-			// Loop through weld set for match's first point
-			for (int p1 : weldSets[symverts.matches[mpi].first]) {
-				// Find weights of p1 for bone 1 and bone 2
-				float p1b1w = 0.0f, p1b2w = 0.0f;
-				auto wit = b1w.find(p1);
-				if (wit != b1w.end())
-					p1b1w = wit->second;
-				wit = b2w.find(p1);
-				if (wit != b2w.end())
-					p1b2w = wit->second;
-
-				// Loop through weld set for match's second point
-				for (int p2 : weldSets[symverts.matches[mpi].second]) {
-					// Find weights of p2 for bone 1 and bone 2
-					float p2b1w = 0.0f, p2b2w = 0.0f;
-					wit = b1w.find(p2);
-					if (wit != b1w.end())
-						p2b1w = wit->second;
-					wit = b2w.find(p2);
-					if (wit != b2w.end())
-						p2b2w = wit->second;
-
-					// Check for asymmetry between p1's bone 1 weight and
-					// p2's bone 2 weight.
-					if (p1b1w != p2b2w) {
-						asym1 = true;
-						werr1 += std::fabs(p1b1w - p2b2w);
-						++werr1count;
-					}
-
-					// Check for asymmetry between p1's bone 2 weight and
-					// p2's bone 1 weight.
-					if (p1b2w != p2b1w) {
-						asym2 = true;
-						werr2 += std::fabs(p1b2w - p2b1w);
-						++werr2count;
-					}
-				}
-			}
-			// end loops through weld sets of the match's two points
+			// Check for asymmetry between p1's bone 1 weight and p2's bone 2
+			// weight, and between p1's bone 2 weight and p2's bone 1 weight.
+			bool asym1 = CompareWeldSetValues(p1b1w, p2b2w, weighterr1[mpi]);
+			bool asym2 = CompareWeldSetValues(p1b2w, p2b1w, weighterr2[mpi]);
 
 			// Record results for this match for this bone or bone pair
-			if (asym1) {
+			if (asym1)
 				aflags1[mpi] = true;
-				weighterr1[mpi] = werr1 / werr1count;
-			}
-			if (asym2) {
+			if (asym2)
 				aflags2[mpi] = true;
-				weighterr2[mpi] = werr2 / werr2count;
-			}
 			if (asym1 || asym2) {
 				r.anybone[mpi] = true;
 				boneasym = true;
@@ -357,10 +412,10 @@ std::vector<bool> CalcVertexListForAsymmetryTasks(const SymmetricVertices& symve
 }
 
 void AddWeldedToVertexList(const Mesh::WeldVertsType& weldVerts, std::vector<bool>& verts) {
-	for (size_t i = 0; i < verts.size(); ++i) {
-		if (!verts[i])
-			continue;
-		Mesh::DoForEachWeldedVertex(weldVerts, i, [&](int p){verts[p] = true;});
+	for (const auto& group : weldVerts.Groups()) {
+		if (std::any_of(group.begin(), group.end(), [&](int p){return verts[p];}))
+			for (int p : group)
+				verts[p] = true;
 	}
 }
 

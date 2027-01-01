@@ -18,7 +18,9 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <set>
 #include <sstream>
+#include <tuple>
 
 using nifly::NifFile;
 using nifly::NiShape;
@@ -988,6 +990,384 @@ TEST_CASE("Adaptive refining splits only the chosen edges and keeps the mesh clo
 	f.project.ApplyShapeMeshUndo(f.skirt, noMask, usp.usss[0], true);
 	CHECK(f.skirt->GetNumVertices() == 49);
 	CHECK(f.skirt->GetNumTriangles() == 72);
+}
+
+namespace {
+// A project with one shape. Its two sliders and the weights of its two mirrored bones are different for each vertex.
+struct WeldFixture {
+	TargetGameScope targetGame{SKYRIMSE};
+	TempFolder folder;
+	AnimSkeleton skeleton;
+	MeshHost host;
+	OutfitProject project{skeleton, &host, false};
+	NiShape* shape = nullptr;
+	Mesh* mesh = nullptr;
+	std::vector<Vector3> verts;
+	std::vector<TargetDataDiffs> diffs;
+	std::vector<std::unordered_map<uint16_t, float>> weights;
+
+	WeldFixture(std::vector<Vector3> shapeVerts, std::vector<Triangle> tris) {
+		host.project = &project;
+
+		std::vector<Vector2> uvs(shapeVerts.size());
+		NifFile nif;
+		nif.Create(nifly::NiVersion::getSSE());
+		nif.CreateShapeFromData("Welds", &shapeVerts, &tris, &uvs);
+		const auto path = folder.path / "Welds.nif";
+		REQUIRE(nif.Save(path) == 0);
+		REQUIRE(project.ImportNIF(path.string(), false) == 0);
+		shape = project.GetWorkNif()->FindBlockByName<NiShape>("Welds");
+		REQUIRE(shape);
+		project.GetWorkNif()->GetVertsForShape(shape, verts);
+		REQUIRE(verts.size() == shapeVerts.size());
+
+		std::mt19937 random(7);
+		auto value = [&] { return static_cast<float>(random() % 1000) / 1000.0f; };
+		for (const char* name : {"SliderA", "SliderB"}) {
+			diffs.emplace_back();
+			for (size_t i = 0; i < verts.size(); i++) {
+				const float x = value(), y = value(), z = value();
+				diffs.back()[static_cast<uint16_t>(i)] = Vector3(x, y, z);
+			}
+			project.AddEmptySlider(name);
+			project.SetSliderFromDiff(name, shape, diffs.back());
+		}
+
+		project.CreateSkinning(shape);
+		for (const char* name : {"Arm L", "Arm R"}) {
+			weights.emplace_back();
+			for (size_t i = 0; i < verts.size(); i++)
+				weights.back()[static_cast<uint16_t>(i)] = value() * 0.5f;
+			project.AddCustomBoneRef(name, "", nifly::MatTransform());
+			project.GetWorkAnim()->SetWeights("Welds", name, weights.back());
+		}
+
+		host.BuildMeshes();
+		mesh = host.GetShapeMesh("Welds");
+		REQUIRE(mesh);
+		mesh->CalcWeldVerts();
+	}
+};
+
+// Strips of quads next to each other, the same on both sides of X = 0. The vertices along their borders are
+// split, like UV seams. The first rows of every second strip are collapsed to one point.
+void MakeMirroredStrips(int stripsPerSide, int rows, int collapsedRows, std::vector<Vector3>& verts, std::vector<Triangle>& tris) {
+	for (int s = -stripsPerSide; s < stripsPerSide; s++) {
+		const size_t first = verts.size();
+		const bool collapsed = (s < 0 ? -1 - s : s) % 2 == 0;
+		for (int r = 0; r < rows; r++) {
+			for (int side = 0; side < 2; side++) {
+				const float x = static_cast<float>(s + side);
+				if (collapsed && r < collapsedRows)
+					verts.emplace_back(0.0f, 3.5f, 50.0f);
+				else
+					verts.emplace_back(x, static_cast<float>(r), std::sin(std::fabs(x) * 1.7f + r * 0.9f));
+			}
+		}
+
+		for (int r = 0; r + 1 < rows; r++) {
+			const uint16_t v = static_cast<uint16_t>(first + r * 2);
+			tris.emplace_back(v, static_cast<uint16_t>(v + 1), static_cast<uint16_t>(v + 2));
+			tris.emplace_back(static_cast<uint16_t>(v + 1), static_cast<uint16_t>(v + 3), static_cast<uint16_t>(v + 2));
+		}
+	}
+}
+
+// Average distance of all pairs of different values, compared one by one
+template<typename T, typename Distance>
+float AverageMismatch(const std::vector<T>& a, const std::vector<T>& b, const Distance& distance) {
+	double sum = 0.0;
+	size_t count = 0;
+	for (auto& x : a) {
+		for (auto& y : b) {
+			if (x != y) {
+				sum += distance(x, y);
+				count++;
+			}
+		}
+	}
+	return count ? static_cast<float>(sum / count) : 0.0f;
+}
+
+// The averages of one match in the results of FindVertexAsymmetries, compared with all pairs of its weld sets
+void CheckMatchAverages(WeldFixture& f, const SymmetricVertices& symverts, const VertexAsymmetries& asyms, size_t match, double epsilon) {
+	INFO("match " << match);
+	std::vector<int> p1s, p2s;
+	f.mesh->GetWeldSet(symverts.matches[match].first, p1s);
+	f.mesh->GetWeldSet(symverts.matches[match].second, p2s);
+
+	REQUIRE(asyms.sliders.size() == 2);
+	for (size_t s = 0; s < 2; s++) {
+		std::vector<Vector3> a, b;
+		for (int p : p1s) {
+			a.push_back(f.diffs[s][static_cast<uint16_t>(p)]);
+			a.back().x = -a.back().x;
+		}
+		for (int p : p2s)
+			b.push_back(f.diffs[s][static_cast<uint16_t>(p)]);
+		const float expected = AverageMismatch(a, b, [](const Vector3& x, const Vector3& y) { return x.DistanceTo(y); });
+		CHECK(asyms.sliders[s].aflags[match] == (expected > 0.0f));
+		CHECK(asyms.sliders[s].differr[match] == Catch::Approx(expected).epsilon(epsilon));
+	}
+
+	REQUIRE(asyms.bones.size() == 2);
+	for (size_t bone = 0; bone < 2; bone++) {
+		const size_t own = asyms.bones[bone].boneName == "Arm L" ? 0 : 1;
+		std::vector<float> a, b;
+		for (int p : p1s)
+			a.push_back(f.weights[own][static_cast<uint16_t>(p)]);
+		for (int p : p2s)
+			b.push_back(f.weights[1 - own][static_cast<uint16_t>(p)]);
+		const float expected = AverageMismatch(a, b, [](float x, float y) { return std::fabs(x - y); });
+		CHECK(asyms.bones[bone].aflags[match] == (expected > 0.0f));
+		CHECK(asyms.bones[bone].weighterr[match] == Catch::Approx(expected).epsilon(epsilon));
+	}
+}
+} // namespace
+
+TEST_CASE("Refining splits the edges of thousands of triangles that meet at one point", "[OutfitProject][welds]") {
+	// Separate triangles around one point, so each edge to it has a welded copy on the next triangle
+	static constexpr int count = 6000;
+	std::vector<Vector3> verts;
+	std::vector<Triangle> tris;
+	auto ring = [](int i) { return Vector3(static_cast<float>(i % count % 80), static_cast<float>(i % count / 80), 0.0f); };
+	for (int i = 0; i < count; i++) {
+		verts.push_back(ring(i));
+		verts.push_back(ring(i + 1));
+		verts.emplace_back(20.0f, 20.0f, 30.0f);
+		const uint16_t v = static_cast<uint16_t>(i * 3);
+		tris.emplace_back(v, static_cast<uint16_t>(v + 1), static_cast<uint16_t>(v + 2));
+	}
+	WeldFixture f(verts, tris);
+
+	UndoStateShape uss;
+	std::vector<bool> pincs(verts.size(), true);
+	std::vector<nifly::Edge> badEdges;
+	REQUIRE(f.project.PrepareRefineMesh(f.shape, uss, pincs, f.mesh->weldVerts, true, &badEdges));
+	CHECK(badEdges.empty());
+
+	// One vertex on each outer edge, and one on both copies of each edge to the point
+	CHECK(uss.addVerts.size() == count * 3);
+	CHECK(uss.delTris.size() == count);
+	CHECK(uss.addTris.size() == count * 4);
+
+	std::map<std::tuple<float, float, float>, int> positions;
+	for (auto& v : uss.addVerts)
+		positions[{v.pos.x, v.pos.y, v.pos.z}]++;
+	bool allPaired = true;
+	for (int i = 0; i < count; i++) {
+		const Vector3 middle = (ring(i) + Vector3(20.0f, 20.0f, 30.0f)) * 0.5f;
+		allPaired = allPaired && positions[{middle.x, middle.y, middle.z}] == 2;
+	}
+	CHECK(allPaired);
+}
+
+TEST_CASE("Refining reports the bad edges of collapsed triangles without comparing all welded vertices", "[OutfitProject][welds]") {
+	std::vector<Vector3> verts;
+	std::vector<Triangle> tris;
+	MakeMirroredStrips(170, 25, 18, verts, tris);
+	WeldFixture f(verts, tris);
+	const auto* group = f.mesh->weldVerts.FindGroup(169 * 50);
+	REQUIRE(group);
+	REQUIRE(group->size() == 6120);
+
+	// This never ended when each edge combined all vertices of the group
+	UndoStateShape uss;
+	std::vector<bool> pincs(verts.size(), true);
+	std::vector<nifly::Edge> badEdges;
+	CHECK_FALSE(f.project.PrepareRefineMesh(f.shape, uss, pincs, f.mesh->weldVerts, false, &badEdges));
+
+	// Every edge inside of the group is bad, and listed once
+	std::map<std::pair<int, int>, int> reported;
+	for (auto& e : badEdges)
+		reported[{e.p1, e.p2}]++;
+	size_t inside = 0, missing = 0, repeated = 0;
+	for (auto& t : tris) {
+		for (int i = 0; i < 3; i++) {
+			const nifly::Edge e = t.GetEdge(i);
+			if (!(f.verts[e.p1] == f.verts[e.p2]))
+				continue;
+			inside++;
+			auto it = reported.find({e.p1, e.p2});
+			missing += it == reported.end() ? 1 : 0;
+			repeated += it != reported.end() && it->second > 1 ? 1 : 0;
+		}
+	}
+	CHECK(inside > 17000);
+	CHECK(missing == 0);
+	CHECK(repeated == 0);
+
+	// Without a list it only fails
+	UndoStateShape failed;
+	CHECK_FALSE(f.project.PrepareRefineMesh(f.shape, failed, pincs, f.mesh->weldVerts, false));
+}
+
+TEST_CASE("Refining reports the welded edges with triangles of the same orientation", "[OutfitProject][welds]") {
+	// Three separate triangles on the edge from (0, 0, 0) to (1, 0, 0), and one that isn't connected to them
+	const Vector3 a(0.0f, 0.0f, 0.0f), b(1.0f, 0.0f, 0.0f);
+	const std::vector<Vector3> verts = {a, b, Vector3(0.0f, 1.0f, 0.0f), a, b, Vector3(0.0f, 0.0f, 1.0f), b, a, Vector3(0.0f, -1.0f, 0.0f),
+										Vector3(5.0f, 0.0f, 0.0f), Vector3(6.0f, 0.0f, 0.0f), Vector3(5.0f, 1.0f, 0.0f)};
+	const bool sameOrientation = GENERATE(true, false);
+	std::vector<Triangle> tris = {Triangle(0, 1, 2), Triangle(6, 7, 8), Triangle(9, 10, 11)};
+	if (sameOrientation)
+		tris.emplace_back(3, 4, 5);
+	WeldFixture f(verts, tris);
+
+	UndoStateShape uss;
+	std::vector<bool> pincs(verts.size(), true);
+	std::vector<nifly::Edge> badEdges;
+	CHECK(f.project.PrepareRefineMesh(f.shape, uss, pincs, f.mesh->weldVerts, true, &badEdges) == !sameOrientation);
+	if (sameOrientation) {
+		// Only edges between the two points, and at least one of the two in the same direction
+		CHECK_FALSE(badEdges.empty());
+		for (auto& e : badEdges)
+			CHECK(((e.p1 == 0 && e.p2 == 1) || (e.p1 == 3 && e.p2 == 4) || (e.p1 == 6 && e.p2 == 7)));
+	}
+	else {
+		CHECK(badEdges.empty());
+		CHECK(uss.addVerts.size() == 9);
+	}
+}
+
+TEST_CASE("Asymmetries of welded vertices match comparing every pair", "[OutfitProject][welds]") {
+	std::vector<Vector3> verts;
+	std::vector<Triangle> tris;
+	MakeMirroredStrips(4, 6, 2, verts, tris);
+	WeldFixture f(verts, tris);
+
+	SymmetricVertices symverts;
+	VertexAsymmetries asyms;
+	f.project.MatchSymmetricVertices(f.shape, f.mesh->weldVerts, symverts);
+	f.project.FindVertexAsymmetries(f.shape, symverts, f.mesh->weldVerts, asyms);
+	CHECK(symverts.unmatched.empty());
+	REQUIRE_FALSE(symverts.matches.empty());
+	for (size_t i = 0; i < symverts.matches.size(); i++) {
+		CHECK_FALSE(asyms.positions[i]);
+		CheckMatchAverages(f, symverts, asyms, i, 1e-4);
+	}
+}
+
+TEST_CASE("Thousands of vertices at one point are checked for asymmetries and symmetrized", "[OutfitProject][welds]") {
+	std::vector<Vector3> verts;
+	std::vector<Triangle> tris;
+	MakeMirroredStrips(170, 25, 18, verts, tris);
+	WeldFixture f(verts, tris);
+
+	SymmetricVertices symverts;
+	VertexAsymmetries asyms;
+	f.project.MatchSymmetricVertices(f.shape, f.mesh->weldVerts, symverts);
+	f.project.FindVertexAsymmetries(f.shape, symverts, f.mesh->weldVerts, asyms);
+
+	// The averages of the big group are estimated
+	size_t big = symverts.matches.size();
+	std::vector<int> group;
+	for (size_t i = 0; i < symverts.matches.size() && big == symverts.matches.size(); i++) {
+		f.mesh->GetWeldSet(symverts.matches[i].first, group);
+		if (group.size() > 1000)
+			big = i;
+	}
+	REQUIRE(big < symverts.matches.size());
+	CHECK(group.size() == 6120);
+	CHECK(symverts.matches[big].first == symverts.matches[big].second);
+	CHECK_FALSE(asyms.positions[big]);
+	CheckMatchAverages(f, symverts, asyms, big, 0.05);
+
+	VertexAsymmetryTasks tasks;
+	tasks.doPos = true;
+	tasks.doSliders.assign(asyms.sliders.size(), true);
+	tasks.doBones.assign(asyms.bones.size(), true);
+	UndoStateShape uss;
+	f.project.PrepareSymmetrizeVertices(f.shape, uss, symverts, asyms, tasks, f.mesh->weldVerts, std::vector<bool>(verts.size(), true), {}, {});
+
+	// All vertices of the group get the same slider data, without X as they are in the middle
+	const std::set<int> inGroup(group.begin(), group.end());
+	size_t changed = 0, different = 0;
+	const UndoStateVertex* first = nullptr;
+	for (auto& v : uss.addVerts) {
+		if (!inGroup.count(v.index))
+			continue;
+		changed++;
+		if (!first)
+			first = &v;
+		REQUIRE(v.diffs.size() == 2);
+		for (size_t d = 0; d < 2; d++)
+			if (v.diffs[d].diff.x != 0.0f || !(v.diffs[d].diff == first->diffs[d].diff))
+				different++;
+	}
+	CHECK(changed == group.size());
+	CHECK(different == 0);
+}
+
+TEST_CASE("The average asymmetry of a huge weld group counts the value most vertices share", "[OutfitProject][welds]") {
+	std::vector<Vector3> verts;
+	std::vector<Triangle> tris;
+	MakeMirroredStrips(40, 25, 18, verts, tris);
+	WeldFixture f(verts, tris);
+
+	// Most vertices of the group have the same diff, and hundreds of others have one of their own
+	const auto* group = f.mesh->weldVerts.FindGroup(39 * 50);
+	REQUIRE(group);
+	REQUIRE(group->size() == 1440);
+	const size_t firstShared = GENERATE(0, 1, 2, 3);
+	for (size_t i = 0; i < group->size(); i++) {
+		const bool shared = i >= firstShared && (i < 10 || i % 4 != 0);
+		const uint16_t p = static_cast<uint16_t>((*group)[i]);
+		for (auto& diffs : f.diffs)
+			diffs[p] = shared ? Vector3(0.0f, 50.0f, 0.0f) : Vector3(0.0f, 0.0f, static_cast<float>(i) * 0.001f);
+	}
+	f.project.SetSliderFromDiff("SliderA", f.shape, f.diffs[0]);
+	f.project.SetSliderFromDiff("SliderB", f.shape, f.diffs[1]);
+
+	SymmetricVertices symverts;
+	VertexAsymmetries asyms;
+	f.project.MatchSymmetricVertices(f.shape, f.mesh->weldVerts, symverts);
+	f.project.FindVertexAsymmetries(f.shape, symverts, f.mesh->weldVerts, asyms);
+
+	const int least = f.mesh->LeastWeldedVertexIndex(39 * 50);
+	size_t checked = 0;
+	for (size_t i = 0; i < symverts.matches.size(); i++) {
+		if (symverts.matches[i].first != least)
+			continue;
+		CheckMatchAverages(f, symverts, asyms, i, 0.05);
+		checked++;
+	}
+	CHECK(checked == 1);
+}
+
+TEST_CASE("One different vertex in a huge weld group is an asymmetry", "[OutfitProject][welds]") {
+	std::vector<Vector3> verts;
+	std::vector<Triangle> tris;
+	MakeMirroredStrips(40, 25, 18, verts, tris);
+	WeldFixture f(verts, tris);
+
+	// All vertices have the same data, except for one of the group
+	const auto* group = f.mesh->weldVerts.FindGroup(39 * 50);
+	REQUIRE(group);
+	REQUIRE(group->size() == 1440);
+	TargetDataDiffs same, oneOff;
+	for (size_t i = 0; i < verts.size(); i++)
+		same[static_cast<uint16_t>(i)] = oneOff[static_cast<uint16_t>(i)] = Vector3(0.0f, 1.0f, 0.0f);
+	oneOff[static_cast<uint16_t>((*group)[1000])] = Vector3(0.0f, 1.0f, 3.0f);
+	f.project.SetSliderFromDiff("SliderA", f.shape, same);
+	f.project.SetSliderFromDiff("SliderB", f.shape, oneOff);
+
+	SymmetricVertices symverts;
+	VertexAsymmetries asyms;
+	f.project.MatchSymmetricVertices(f.shape, f.mesh->weldVerts, symverts);
+	f.project.FindVertexAsymmetries(f.shape, symverts, f.mesh->weldVerts, asyms);
+
+	REQUIRE(asyms.sliders.size() == 1);
+	CHECK(asyms.sliders[0].sliderName == "SliderB");
+	const int least = f.mesh->LeastWeldedVertexIndex(39 * 50);
+	size_t flagged = 0;
+	for (size_t i = 0; i < symverts.matches.size(); i++) {
+		if (!asyms.sliders[0].aflags[i])
+			continue;
+		flagged++;
+		CHECK(symverts.matches[i].first == least);
+		CHECK(asyms.sliders[0].differr[i] == Catch::Approx(3.0f));
+	}
+	CHECK(flagged == 1);
 }
 
 TEST_CASE("Mesh edits keep the LOD triangles of a Starfield shape on its vertices", "[OutfitProject]") {

@@ -854,6 +854,62 @@ bool OutfitProject::PrepareFlipEdge(NiShape* shape, UndoStateShape& uss, const E
 	return true;
 }
 
+// Adds the edges to badEdges that keep an edge from being split: the other edges between the same two
+// positions in its direction, and all but one in the opposite direction.
+// edgesHere has all edges between the two positions. The boolean of each edge indicates whether it was split
+// or looked at yet. weldRanks has the place of each vertex in its weld group.
+static void CollectBadEdges(std::unordered_map<Edge, bool>& singleEdges,
+							const std::vector<std::pair<const Edge, bool>*>& edgesHere,
+							const Edge& edge,
+							const Mesh::WeldVertsType& weldVerts,
+							const std::vector<int>& weldRanks,
+							std::vector<Edge>& badEdges) {
+	// Every edge adds most of the others, which is too much for thousands of them. Add each one once instead.
+	constexpr size_t hugeEdgeCount = 64;
+	if (edgesHere.size() > hugeEdgeCount) {
+		for (auto* e : edgesHere) {
+			badEdges.push_back(e->first);
+			e->second = true;
+		}
+		return;
+	}
+
+	// Find the pairs of a vertex welded to p1 and one welded to p2 that have an edge in either direction
+	std::vector<Edge> pairs;
+	const int least1 = Mesh::LeastWeldedVertexIndex(weldVerts, edge.p1);
+	for (const auto* e : edgesHere) {
+		if (Mesh::LeastWeldedVertexIndex(weldVerts, e->first.p1) == least1)
+			pairs.emplace_back(e->first.p1, e->first.p2);
+		if (Mesh::LeastWeldedVertexIndex(weldVerts, e->first.p2) == least1)
+			pairs.emplace_back(e->first.p2, e->first.p1);
+	}
+
+	// Which of the reverse edges isn't bad depends on the order: the edge's own vertices first, then
+	// their welds in the order of the weld group.
+	auto order = [&](const Edge& pair) {
+		return std::make_pair(pair.p1 == edge.p1 ? -1 : weldRanks[pair.p1], pair.p2 == edge.p2 ? -1 : weldRanks[pair.p2]);
+	};
+	std::sort(pairs.begin(), pairs.end(), [&](const Edge& a, const Edge& b) { return order(a) < order(b); });
+	pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
+
+	bool hasre = false;
+	for (const Edge& pair : pairs) {
+		auto seit = singleEdges.find(pair);
+		if (seit != singleEdges.end() && !seit->second) {
+			badEdges.push_back(seit->first); // Multiple triangles for this edge
+			continue;
+		}
+		seit = singleEdges.find(Edge(pair.p2, pair.p1));
+		if (seit == singleEdges.end())
+			continue;
+		if (seit->second || hasre)
+			badEdges.push_back(seit->first); // Multiple reverse edges for this edge
+		else
+			hasre = true;
+		seit->second = true;
+	}
+}
+
 /*
 PrepareRefineMesh takes a list of vertices, and optionally a filter that
 picks which of the edges between them to split (see MeshRefine).
@@ -883,11 +939,7 @@ bool OutfitProject::PrepareRefineMesh(NiShape* shape,
 	}
 
 	// Ensure welded vertices are included in pincs
-	for (size_t vi = 0; vi < nverts; ++vi) {
-		if (!pincs[vi])
-			continue;
-		Mesh::DoForEachWeldedVertex(weldVerts, vi, [&](int p){pincs[p] = true;});
-	}
+	AddWeldedToVertexList(weldVerts, pincs);
 
 	// Get data for all the vertices (in a secondary data-collection
 	// UndoStateShape).
@@ -915,7 +967,26 @@ bool OutfitProject::PrepareRefineMesh(NiShape* shape,
 		nsums[vi] = nsum;
 	}
 	std::vector<Vector3> normals(nverts);
+
+	// The vertices of a huge weld group share one sum, as adding it up for each of them takes too long.
+	constexpr size_t hugeGroup = 256;
+	std::vector<bool> hasNormal(nverts, false);
+	for (const auto& group : weldVerts.Groups()) {
+		if (group.size() <= hugeGroup || !pincs[group.front()])
+			continue;
+		Vector3 normal;
+		for (int p : group)
+			normal += nsums[p];
+		normal.Normalize();
+		for (int p : group) {
+			normals[p] = normal;
+			hasNormal[p] = true;
+		}
+	}
+
 	for (uint16_t vi : vertexInds) {
+		if (hasNormal[vi])
+			continue;
 		Vector3 normal(nsums[vi]);
 		Mesh::DoForEachWeldedVertex(weldVerts, vi, [&](int p){normal += nsums[p];});
 		normal.Normalize();
@@ -951,6 +1022,18 @@ bool OutfitProject::PrepareRefineMesh(NiShape* shape,
 	if (hasBadEdges)
 		return false;
 
+	// Collect the edges between the same two positions, in either direction. Looking them up by the least
+	// welded vertices of their ends doesn't need to combine all welds of one end with all of the other.
+	auto positionKey = [&](const Edge& e) {
+		const uint32_t l1 = static_cast<uint32_t>(Mesh::LeastWeldedVertexIndex(weldVerts, e.p1));
+		const uint32_t l2 = static_cast<uint32_t>(Mesh::LeastWeldedVertexIndex(weldVerts, e.p2));
+		return (std::min(l1, l2) << 16) | std::max(l1, l2);
+	};
+	std::unordered_map<uint32_t, std::vector<std::pair<const Edge, bool>*>> edgesByPosition;
+	edgesByPosition.reserve(singleEdges.size());
+	for (auto& e : singleEdges)
+		edgesByPosition[positionKey(e.first)].push_back(&e);
+
 	uint16_t newvi = nverts;
 
 	// emls contains the data that will be needed for updating the
@@ -966,8 +1049,14 @@ bool OutfitProject::PrepareRefineMesh(NiShape* shape,
 	};
 	std::vector<EdgeWithMidAndLen> emls;
 
+	// Place of each vertex in its weld group, for CollectBadEdges
+	std::vector<int> weldRanks(nverts, 0);
+	if (badEdges)
+		for (const auto& group : weldVerts.Groups())
+			for (size_t i = 0; i < group.size(); ++i)
+				weldRanks[group[i]] = static_cast<int>(i);
+
 	// begin big loop through the edges
-	std::vector<uint16_t> p1s, p2s;
 	for (auto& e : singleEdges) {
 		if (e.second) continue;
 		e.second = true;
@@ -975,53 +1064,30 @@ bool OutfitProject::PrepareRefineMesh(NiShape* shape,
 		Edge edge(e.first), redge;
 		bool hasre = false;
 
-		// Collect lists of welded vertices for the edge's two points.
-		Mesh::GetWeldSet(weldVerts, edge.p1, p1s);
-		Mesh::GetWeldSet(weldVerts, edge.p2, p2s);
-
-		// Search for edge and reverse-edge matches in singleEdges
-		bool edgeError = false;
-		for (const auto p1 : p1s) {
-			for (const auto p2 : p2s) {
-				auto seit = singleEdges.find(Edge(p1, p2));
-				if (seit != singleEdges.end() && !seit->second) {
-					if (badEdges) {
-						badEdges->push_back(Edge(p1, p2));
-						hasBadEdges = true;
-						edgeError = true;
-						continue;
-					}
-					return false;	// Multiple triangles for this edge
-				}
-				seit = singleEdges.find(Edge(p2, p1));
-				if (seit == singleEdges.end())
-					continue;
-				if (seit->second) {
-					if (badEdges) {
-						badEdges->push_back(Edge(p2, p1));
-						hasBadEdges = true;
-						edgeError = true;
-						continue;
-					}
-					return false;	// Shouldn't be possible
-				}
-				seit->second = true;
-				if (hasre) {
-					if (badEdges) {
-						badEdges->push_back(Edge(p2, p1));
-						hasBadEdges = true;
-						edgeError = true;
-						continue;
-					}
-					return false;	// Multiple reverse edges for this edge
-				}
+		// The edge can only be split if its ends are at different positions and the only other edge between
+		// them, if any, goes in the opposite direction.
+		const int least1 = Mesh::LeastWeldedVertexIndex(weldVerts, edge.p1);
+		const int least2 = Mesh::LeastWeldedVertexIndex(weldVerts, edge.p2);
+		const auto& edgesHere = edgesByPosition[positionKey(edge)];
+		bool edgeError = least1 == least2 || edgesHere.size() > 2;
+		if (!edgeError && edgesHere.size() == 2) {
+			auto* other = edgesHere[0] == &e ? edgesHere[1] : edgesHere[0];
+			if (Mesh::LeastWeldedVertexIndex(weldVerts, other->first.p1) == least2) {
+				other->second = true;
 				hasre = true;
-				redge = Edge(p2, p1);
+				redge = other->first;
 			}
+			else
+				edgeError = true;
 		}
 
-		if (edgeError)
+		if (edgeError) {
+			if (!badEdges)
+				return false;
+			hasBadEdges = true;
+			CollectBadEdges(singleEdges, edgesHere, edge, weldVerts, weldRanks, *badEdges);
 			continue;
+		}
 
 		// Find the edge and redge vertex data
 		const UndoStateVertex& p1d = duss.delVerts[dussInds[edge.p1]];
