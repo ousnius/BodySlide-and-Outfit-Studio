@@ -338,6 +338,7 @@
     <ClCompile Include="tests\McpProtocolTest.cpp" />
     <ClCompile Include="tests\MeshAnalysisTest.cpp" />
     <ClCompile Include="tests\MeshRefineTest.cpp" />
+    <ClCompile Include="tests\MeshTest.cpp" />
     <ClCompile Include="tests\OutfitProjectTest.cpp" />
     <ClCompile Include="tests\PhysicsChainsTest.cpp" />
     <ClCompile Include="tests\PhysicsStrandsTest.cpp" />

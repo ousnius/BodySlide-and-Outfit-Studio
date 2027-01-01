@@ -2162,9 +2162,7 @@ Mesh* GLSurface::AddVisSeamEdges(const Mesh* refMesh, bool asMesh) {
 	// Find edges of welded vertices
 	for (int e = 0; e < refMesh->nEdges; e++) {
 		auto& edge = refMesh->edges[e];
-		auto p1It = refMesh->weldVerts.find(edge.p1);
-		auto p2It = refMesh->weldVerts.find(edge.p2);
-		if (p1It != refMesh->weldVerts.end() && p2It != refMesh->weldVerts.end()) {
+		if (refMesh->weldVerts.FindGroup(edge.p1) && refMesh->weldVerts.FindGroup(edge.p2)) {
 			// Both points of the edge are welded
 			edges.push_back(edge);
 		}

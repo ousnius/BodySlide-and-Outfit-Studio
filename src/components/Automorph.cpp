@@ -415,13 +415,12 @@ void Automorph::SmoothResultDiff(const std::string& shapeName, const std::string
 	};
 
 	auto addCandidateWithWelds = [&](int index) {
-		if (index < 0 || index >= m->nVerts)
+		// Candidates are always added together with their welds
+		if (index < 0 || index >= m->nVerts || isCandidate[index])
 			return;
 
-		std::vector<int> weldSet;
-		m->GetWeldSet(index, weldSet);
-		for (int weldIndex : weldSet)
-			addCandidate(weldIndex);
+		addCandidate(index);
+		m->DoForEachWeldedVertex(index, addCandidate);
 	};
 
 	for (auto& diff : *resultDiffSet) {

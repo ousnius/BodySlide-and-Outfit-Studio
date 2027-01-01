@@ -668,6 +668,7 @@ if(BSOS_BUILD_TESTS)
 		tests/MeshAnalysisTest.cpp
 		tests/MeshDeformTest.cpp
 		tests/MeshRefineTest.cpp
+		tests/MeshTest.cpp
 		tests/OutfitProjectTest.cpp
 		tests/PhysicsChainsTest.cpp
 		tests/PhysicsStrandsTest.cpp

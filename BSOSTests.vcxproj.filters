@@ -557,6 +557,9 @@
     <ClCompile Include="tests\MeshRefineTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MeshTest.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\OutfitProjectTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
