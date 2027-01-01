@@ -91,7 +91,56 @@ public:
 		float paletteScale = 0.0f;
 	};
 
-	typedef std::unordered_map<int, std::vector<int>> WeldVertsType;
+	// Groups of vertices at the same position. Each group is stored once for all of its vertices, so a
+	// group of thousands of vertices takes no more memory than its size.
+	class WeldVertsType {
+	public:
+		void clear() {
+			groups.clear();
+			leastOf.clear();
+			groupOf.clear();
+		}
+		bool empty() const { return groups.empty(); }
+
+		// A vertex can only be in one group.
+		void AddGroup(std::vector<int> group) {
+			for (int p : group)
+				groupOf[p] = groups.size();
+			leastOf.push_back(*std::min_element(group.begin(), group.end()));
+			groups.push_back(std::move(group));
+		}
+
+		// The vertices at the position of p, including p itself, or nullptr if p isn't welded to any.
+		const std::vector<int>* FindGroup(int p) const {
+			auto it = groupOf.find(p);
+			return it != groupOf.end() ? &groups[it->second] : nullptr;
+		}
+
+		// The lowest vertex index of the group of p, or p itself if it isn't welded to any.
+		int LeastIndex(int p) const {
+			auto it = groupOf.find(p);
+			return it != groupOf.end() ? leastOf[it->second] : p;
+		}
+
+		const std::vector<std::vector<int>>& Groups() const { return groups; }
+
+	private:
+		std::vector<std::vector<int>> groups;
+		std::vector<int> leastOf;				  // Lowest vertex index of each group
+		std::unordered_map<int, size_t> groupOf; // Group of each welded vertex
+	};
+
+	// Sorted neighbor lists of the vertices. Welded vertices all have the same neighbors, so they share one list.
+	class VertexAdjacency {
+	public:
+		explicit operator bool() const { return !listOf.empty(); }
+		const std::vector<int>& operator[](int p) const { return lists[listOf[p]]; }
+
+	private:
+		friend class Mesh;
+		std::vector<std::vector<int>> lists;
+		std::vector<int> listOf; // List of each vertex
+	};
 
 	// Use SetXformMeshToModel or SetXformModelToMesh to set matModel,
 	// xformMeshToModel, and xformModelToMesh.
@@ -147,7 +196,7 @@ public:
 	// p; (3) are welded to a point that shares a triangle with p; or (4)
 	// are welded to a point that shares a triangle with a point welded to p.
 	// Points welded to p are _not_ in adjVerts[p].
-	std::unique_ptr<std::vector<int>[]> adjVerts;
+	VertexAdjacency adjVerts;
 
 	std::unordered_set<uint32_t> lockedNormalIndices;
 
@@ -296,14 +345,7 @@ public:
 
 	// Convenience functions for using weldVerts
 	static int LeastWeldedVertexIndex(const WeldVertsType& weldVerts, int p) {
-		int li = p;
-		auto wvit = weldVerts.find(p);
-		if (wvit == weldVerts.end())
-			return li;
-		for (int wvi : wvit->second)
-			if (wvi < li)
-				li = wvi;
-		return li;
+		return weldVerts.LeastIndex(p);
 	}
 	int LeastWeldedVertexIndex(int p) const {
 		return LeastWeldedVertexIndex(weldVerts, p);
@@ -311,11 +353,12 @@ public:
 
 	template<typename Func>
 	static void DoForEachWeldedVertex(const WeldVertsType& weldVerts, int p, const Func& f) {
-		auto wvit = weldVerts.find(p);
-		if (wvit == weldVerts.end())
+		const std::vector<int>* group = weldVerts.FindGroup(p);
+		if (!group)
 			return;
-		for (int wvi : wvit->second)
-			f(wvi);
+		for (int wvi : *group)
+			if (wvi != p)
+				f(wvi);
 	}
 	template<typename Func>
 	void DoForEachWeldedVertex(int p, const Func& f) const {
@@ -329,10 +372,13 @@ public:
 	static void GetWeldSet(const WeldVertsType& weldVerts, int p, VT& s) {
 		s.resize(1);
 		s[0] = p;
-		auto wvit = weldVerts.find(p);
-		if (wvit == weldVerts.end())
+		const std::vector<int>* group = weldVerts.FindGroup(p);
+		if (!group)
 			return;
-		std::copy(wvit->second.begin(), wvit->second.end(), std::back_inserter(s));
+		s.reserve(group->size());
+		for (int wvi : *group)
+			if (wvi != p)
+				s.push_back(static_cast<typename VT::value_type>(wvi));
 	}
 	template<typename VT>
 	void GetWeldSet(int p, VT& s) const {

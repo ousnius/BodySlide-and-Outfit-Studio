@@ -317,34 +317,52 @@ void Mesh::BuildVertexAdjacency() {
 	if (!tris)
 		return;
 
-	std::vector<std::set<int>> adjArray(nVerts);
-	std::vector<int> p1ws, p2ws;
-
-	auto AddWeldSetToAdjacenciesOfWeldSet = [&](int p1, int p2) {
-		GetWeldSet(p1, p1ws);
-		GetWeldSet(p2, p2ws);
-		for (int p1w : p1ws)
-		for (int p2w : p2ws) {
-			adjArray[p1w].insert(p2w);
-			adjArray[p2w].insert(p1w);
-		}
-	};
-	
-	for (int t = 0; t < nTris; t++) {
-		auto& tri = tris[t];
-
-		AddWeldSetToAdjacenciesOfWeldSet(tri.p1, tri.p2);
-		AddWeldSetToAdjacenciesOfWeldSet(tri.p2, tri.p3);
-		AddWeldSetToAdjacenciesOfWeldSet(tri.p3, tri.p1);
-	}
-
-	adjVerts = std::make_unique<std::vector<int>[]>(nVerts);
-	auto av = adjVerts.get();
+	// Welded vertices all get the same neighbors, so each weld group is one node, and so is each other vertex.
+	// Pairing up the vertices of two groups instead would take forever for groups of thousands of vertices.
+	const auto& groups = weldVerts.Groups();
+	std::vector<int> nodeOf(nVerts, -1);
+	std::vector<int> singles; // Vertex of each node after the groups
+	for (size_t g = 0; g < groups.size(); g++)
+		for (int p : groups[g])
+			nodeOf[p] = static_cast<int>(g);
 
 	for (int v = 0; v < nVerts; v++) {
-		av[v].resize(adjArray[v].size());
-		std::copy(adjArray[v].begin(), adjArray[v].end(), av[v].begin());
+		if (nodeOf[v] < 0) {
+			nodeOf[v] = static_cast<int>(groups.size() + singles.size());
+			singles.push_back(v);
+		}
 	}
+
+	const size_t nNodes = groups.size() + singles.size();
+	std::vector<std::vector<int>> nodeNeighbors(nNodes);
+	for (int t = 0; t < nTris; t++) {
+		auto& tri = tris[t];
+		if (tri.p1 >= nVerts || tri.p2 >= nVerts || tri.p3 >= nVerts)
+			continue;
+
+		const int n[3] = {nodeOf[tri.p1], nodeOf[tri.p2], nodeOf[tri.p3]};
+		for (int i = 0; i < 3; i++) {
+			nodeNeighbors[n[i]].push_back(n[(i + 1) % 3]);
+			nodeNeighbors[n[(i + 1) % 3]].push_back(n[i]);
+		}
+	}
+
+	adjVerts.lists.assign(nNodes, {});
+	for (size_t n = 0; n < nNodes; n++) {
+		auto& neighbors = nodeNeighbors[n];
+		std::sort(neighbors.begin(), neighbors.end());
+		neighbors.erase(std::unique(neighbors.begin(), neighbors.end()), neighbors.end());
+
+		auto& list = adjVerts.lists[n];
+		for (size_t neighbor : neighbors) {
+			if (neighbor < groups.size())
+				list.insert(list.end(), groups[neighbor].begin(), groups[neighbor].end());
+			else
+				list.push_back(singles[neighbor - groups.size()]);
+		}
+		std::sort(list.begin(), list.end());
+	}
+	adjVerts.listOf = std::move(nodeOf);
 }
 
 void Mesh::MakeEdges() {
@@ -467,8 +485,7 @@ void Mesh::GetAdjacentPoints(int querypoint, std::unordered_set<int>& outPoints)
 	if (!adjVerts)
 		return;
 
-	auto av = adjVerts.get();
-	const auto& avPoint = av[querypoint];
+	const auto& avPoint = adjVerts[querypoint];
 
 	outPoints.insert(avPoint.begin(), avPoint.end());
 }
@@ -483,8 +500,7 @@ int Mesh::GetAdjacentPoints(int querypoint, int outPoints[], int maxPoints) {
 	if (!adjVerts)
 		return 0;
 
-	auto av = adjVerts.get();
-	const auto& avPoint = av[querypoint];
+	const auto& avPoint = adjVerts[querypoint];
 
 	int n = 0;
 	for (auto& p : avPoint) {
@@ -602,15 +618,9 @@ void Mesh::CalcWeldVerts() {
 	weldVerts.clear();
 
 	SortingMatcher matcher(verts.get(), static_cast<uint16_t>(nVerts));
-	for (const auto& matchset : matcher.matches) {
-		for (size_t j = 0; j < matchset.size(); ++j) {
-			std::vector<int>& wv = weldVerts[matchset[j]];
-			for (size_t k = 0; k < matchset.size(); ++k) {
-				if (j != k)
-					wv.push_back(matchset[k]);
-			}
-		}
-	}
+	for (const auto& matchset : matcher.matches)
+		weldVerts.AddGroup(std::vector<int>(matchset.begin(), matchset.end()));
+
 	bGotWeldVerts = true;
 }
 
@@ -671,23 +681,58 @@ void Mesh::SmoothNormals(const std::unordered_set<int>& vertices) {
 		float smoothThresh = smoothSeamNormalsAngle * DEG2RAD;
 		std::vector<std::pair<int, Vector3>> seamNorms;
 
-		for (auto& wvp : weldVerts) {
-			auto& key = wvp.first;
-			if (!noVertices && vertices.count(key) == 0)
-				continue;
+		// Comparing all the angles of a huge group takes long, so it compares their cosines instead
+		constexpr size_t hugeGroup = 256;
+		const float cosThresh = smoothThresh > PI ? -2.0f : std::cos(smoothThresh);
 
-			if (lockedNormalIndices.count(key) != 0)
-				continue;
+		std::vector<int> withNormal;
+		std::vector<Vector3> unitNorms;
+		for (auto& group : weldVerts.Groups()) {
+			// Vertices without a normal (all their triangles have no area) add nothing to the others.
+			// A group of thousands of collapsed vertices is mostly those.
+			withNormal.clear();
+			for (int p : group)
+				if (!tnorms[p].IsZero())
+					withNormal.push_back(p);
 
-			const Vector3& n = tnorms[key];
-			Vector3 sn = n;
-			auto& value = wvp.second;
-			for (int wvi : value)
-				if (n.angle(tnorms[wvi]) < smoothThresh)
-					sn += tnorms[wvi];
+			const bool huge = withNormal.size() > hugeGroup;
+			if (huge) {
+				// Locked normals may not have unit length
+				unitNorms.clear();
+				for (int p : withNormal) {
+					unitNorms.push_back(tnorms[p]);
+					unitNorms.back().Normalize();
+				}
+			}
 
-			sn.Normalize();
-			seamNorms.emplace_back(key, sn);
+			for (int key : group) {
+				if (!noVertices && vertices.count(key) == 0)
+					continue;
+
+				if (lockedNormalIndices.count(key) != 0)
+					continue;
+
+				const Vector3& n = tnorms[key];
+
+				// The angle to no normal counts as 90 degrees
+				if (n.IsZero() && smoothThresh <= PI / 2.0f)
+					continue;
+
+				Vector3 sn = n;
+				if (huge) {
+					for (size_t i = 0; i < withNormal.size(); i++)
+						if (withNormal[i] != key && n.dot(unitNorms[i]) > cosThresh)
+							sn += tnorms[withNormal[i]];
+				}
+				else {
+					for (int wvi : withNormal)
+						if (wvi != key && n.angle(tnorms[wvi]) < smoothThresh)
+							sn += tnorms[wvi];
+				}
+
+				sn.Normalize();
+				seamNorms.emplace_back(key, sn);
+			}
 		}
 
 		for (auto& snp : seamNorms)
