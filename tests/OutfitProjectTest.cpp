@@ -1931,7 +1931,8 @@ std::string WriteChainNif(const std::filesystem::path& dir,
 						  const std::string& shapeName,
 						  float x,
 						  float length,
-						  const std::string& secondBone = "Strand 2") {
+						  const std::string& secondBone = "Strand 2",
+						  bool nameTwice = false) {
 	std::vector<Vector3> verts;
 	std::vector<Triangle> tris;
 	std::vector<Vector2> uvs;
@@ -1947,6 +1948,8 @@ std::string WriteChainNif(const std::filesystem::path& dir,
 	below.translation = Vector3(0.0f, 0.0f, -length);
 	nifly::NiNode* first = nif.AddNode("Strand 1", top);
 	nifly::NiNode* second = nif.AddNode(secondBone, below, first);
+	if (nameTwice)
+		nif.AddNode("Strand 1", top);
 
 	nif.CreateSkinning(shape);
 	std::vector<int> bones{static_cast<int>(nif.GetBlockID(second))};
@@ -1961,6 +1964,7 @@ std::string WriteChainNif(const std::filesystem::path& dir,
 	nif.SetShapeTransformSkinToBone(shape, 0, skinToBone);
 	nif.UpdateSkinPartitions(shape);
 
+	std::filesystem::create_directories(dir);
 	auto path = dir / fileName;
 	REQUIRE(nif.Save(path) == 0);
 	return path.string();
@@ -2026,6 +2030,71 @@ TEST_CASE("Bones left from an earlier file are placed as in the next one", "[Out
 		nifly::MatTransform node;
 		REQUIRE(second.GetWorkNif()->GetNodeTransformToGlobal("Strand 2", node));
 		CHECK(node.translation.IsNearlyEqualTo(Vector3(7.0f, 0.0f, 75.0f)));
+	}
+	SECTION("The outfit is replaced without a reference") {
+		const bool nameTwice = GENERATE(false, true);
+		const std::string d = WriteChainNif(folder.path, "D.nif", "StripD", 7.0f, 25.0f, "Strand 2", nameTwice);
+		MeshHost host;
+		OutfitProject second(skeleton, &host, false);
+		host.project = &second;
+		REQUIRE(second.ImportNIF(a, false) == 0);
+		const nifly::NiNode* root = second.GetWorkNif()->GetRootNode();
+		const std::string rootName = root->name.get();
+		REQUIRE(second.ImportNIF(d, true) == 0);
+		REQUIRE(second.GetWorkNif()->GetRootNode());
+		CHECK(second.GetWorkNif()->GetRootNode()->name.get() == rootName);
+		CHECK(second.GetWorkAnim()->shapeBones["StripD"] == std::vector<std::string>{"Strand 2"});
+		CHECK(second.GetWorkAnim()->HasWeights("StripD", "Strand 2"));
+		CHECK(skeleton.GetBonePtr("Strand 2")->xformToGlobal.translation.IsNearlyEqualTo(Vector3(7.0f, 0.0f, 75.0f)));
+		NiShape* shape = second.GetWorkNif()->FindBlockByName<NiShape>("StripD");
+		REQUIRE(shape);
+		CHECK(second.GetWorkNif()->GetParentNode(shape) == second.GetWorkNif()->GetRootNode());
+	}
+	SECTION("Comparing with another project leaves the bones alone") {
+		ProjectPathScope projectPath{folder.path};
+		std::filesystem::create_directories(folder.path / "SliderSets");
+		WriteChainNif(folder.path / "ShapeData" / "Other", "Other.nif", "StripA", 7.0f, 25.0f);
+		const std::string setFile = (folder.path / "SliderSets" / "Other.osp").u8string();
+		{
+			SliderSet other;
+			other.SetName("Other");
+			other.SetDataFolder("Other");
+			other.SetInputFile("Other.nif");
+			other.AddShapeTarget("StripA", "StripA");
+			SliderSetFile otherFile;
+			otherFile.New(setFile);
+			otherFile.UpdateSet(other);
+			REQUIRE(otherFile.Save());
+		}
+
+		MeshHost host;
+		OutfitProject second(skeleton, &host, false);
+		host.project = &second;
+		REQUIRE(second.ImportNIF(a, false) == 0);
+		const int uses = skeleton.GetBoneRefCount("Strand 2");
+		EditorState editor;
+		ProjectOperations ops{second, editor};
+		ProjectComparison comparison;
+
+		REQUIRE(ops.CompareToProject(setFile, "Other", {}, comparison).ok);
+		CHECK_FALSE(comparison.weights.empty());
+		CHECK(skeleton.GetBoneRefCount("Strand 2") == uses);
+
+		// Also while a deleted shape can come back
+		NiShape* shape = second.GetWorkNif()->FindBlockByName<NiShape>("StripA");
+		UndoStateShapeDelete state;
+		second.CaptureShapeDeleteState(shape, state);
+		second.DeleteShape(shape);
+		REQUIRE(ops.CompareToProject(setFile, "Other", {}, comparison).ok);
+		CHECK(skeleton.GetBoneRefCount("Strand 2") == 0);
+		REQUIRE(second.RestoreDeletedShape(state));
+		CHECK(skeleton.GetBonePtr("Strand 2")->xformToGlobal.translation.IsNearlyEqualTo(Vector3(1.0f, 0.0f, 90.0f)));
+
+		// The next file still brings its own bones
+		second.ClearReference();
+		second.ClearOutfit();
+		REQUIRE(second.ImportNIF(b, false) == 0);
+		CHECK(skeleton.GetBonePtr("Strand 2")->xformToGlobal.translation.IsNearlyEqualTo(Vector3(7.0f, 0.0f, 75.0f)));
 	}
 	SECTION("Bones a shape of the project uses stay where they are") {
 		MeshHost host;

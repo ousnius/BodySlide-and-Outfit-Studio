@@ -168,6 +168,8 @@ public:
 
 	std::map<std::string, std::vector<std::string>> shapeBones;
 	std::unordered_map<std::string, AnimSkin> shapeSkinning; // Shape to skin association.
+	// Loading never changes custom bones the skeleton has already, for a project loaded next to the open one
+	bool keepKnownBones = false;
 
 	nifly::NifFile* GetRefNif() { return refNif; };
 	const nifly::NifFile* GetRefNif() const { return refNif; };

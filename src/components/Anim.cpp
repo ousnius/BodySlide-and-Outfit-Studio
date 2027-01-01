@@ -247,7 +247,7 @@ bool AnimInfo::LoadFromNif(NifFile* nif, NiShape* shape, bool newRefNif, bool ke
 	}
 
 	for (auto& bn : boneNames) {
-		if (!keepUnusedBones)
+		if (!keepUnusedBones && !keepKnownBones)
 			GetSkeleton().ReloadUnusedCustomBone(nif, bn);
 
 		if (!GetSkeleton().RefBone(bn)) {

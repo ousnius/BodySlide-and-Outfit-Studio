@@ -52,7 +52,8 @@ struct Chain {
 	// part stays on the head), by index
 	std::vector<int> strands;
 	std::vector<int> hanging;
-	// Height of the first joint that moves
+	// Height of the first joint that moves. The chain follows the vertices of its strands, so with hanging parts it starts
+	// at most one slice (1.5) above the cut.
 	float start = 0.0f;
 	// Joints that move; 0 for one about every jointSpacing
 	int joints = 0;

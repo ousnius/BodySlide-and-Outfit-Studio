@@ -1105,11 +1105,14 @@ void OutfitProject::CaptureShapeDeleteState(NiShape* shape, UndoStateShapeDelete
 }
 
 void OutfitProject::ReleaseUnusedBoneNodes(NifFile& source) {
-	std::vector<std::string> names;
+	// The skeleton also knows the root as a custom bone when other custom bones hang from it. The project keeps its own.
+	const NiNode* root = workNif.GetRootNode();
+	std::set<std::string> names; // Nodes of a file can share a name
 	for (NiNode* node : source.GetNodes()) {
 		const std::string name = node->name.get();
-		if (GetSkeleton().IsUnusedCustomBone(name) && workNif.FindBlockByName<NiNode>(name))
-			names.push_back(name);
+		const NiNode* own = workNif.FindBlockByName<NiNode>(name);
+		if (own && own != root && GetSkeleton().IsUnusedCustomBone(name))
+			names.insert(name);
 	}
 
 	// The ends of chains first, which lets the nodes above them go
@@ -1127,8 +1130,9 @@ void OutfitProject::ReleaseUnusedBoneNodes(NifFile& source) {
 	}
 	for (auto& name : names) {
 		MatTransform transform;
-		if (source.GetNodeTransformToParent(name, transform))
-			workNif.FindBlockByName<NiNode>(name)->SetTransformToParent(transform);
+		NiNode* node = workNif.FindBlockByName<NiNode>(name);
+		if (node && source.GetNodeTransformToParent(name, transform))
+			node->SetTransformToParent(transform);
 	}
 }
 

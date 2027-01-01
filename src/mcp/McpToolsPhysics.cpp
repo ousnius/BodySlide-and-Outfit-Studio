@@ -22,6 +22,7 @@ See the included LICENSE file
 
 #include <algorithm>
 #include <cfloat>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -135,11 +136,15 @@ std::vector<std::string> RemoveOldChains(OutfitStudioMcp& mcp, const json& args,
 	AnimSkeleton& skeleton = mcp.Skeleton();
 	const std::vector<std::string> prefixBones = PrefixBones(skeleton, prefix);
 	const std::set<std::string> oldSet(prefixBones.begin(), prefixBones.end());
-	std::vector<std::string> oldBones = prefixBones;
 	// Bones without a shape, like those left from a file loaded before, aren't in the way: adding them places them again
-	oldBones.erase(std::remove_if(oldBones.begin(), oldBones.end(), [&](const std::string& b) { return skeleton.GetBoneRefCount(b) <= 0; }), oldBones.end());
-	if (oldBones.empty())
-		return oldBones;
+	auto used = [&](const std::string& b) { return skeleton.GetBoneRefCount(b) > 0; };
+	if (std::none_of(prefixBones.begin(), prefixBones.end(), used))
+		return {};
+	// The roots of chains have no weights, so after loading a file again no shape has them, but their nodes are there
+	std::vector<std::string> oldBones;
+	for (auto& b : prefixBones)
+		if (used(b) || project.GetWorkNif()->FindBlockByName<NiNode>(b))
+			oldBones.push_back(b);
 	if (!McpArgs::Bool(args, "replace", false))
 		throw McpToolError("There are bones named '" + prefix + " ...' already. Pass replace: true to make them again.");
 	// Their weights go to the first bone up the skeleton that stays (the anchor), or deleting them would leave the
@@ -616,6 +621,8 @@ bool SelectsStrand(const json& select, const PhysicsStrands::Strand& s, const Ve
 			throw McpToolError("select has no '" + item.key() + "'. It takes tip, mean, low and high with X, Y or Z, top, headDistance, tipHeadDistance, vertices and side.");
 		if (!range.is_array() || range.size() != 2 || !(range[0].is_null() || range[0].is_number()) || !(range[1].is_null() || range[1].is_number()))
 			McpArgs::Wrong(item.key().c_str(), "a range [least, most], with null for no limit");
+		if (v < 0.0f && (item.key() == "headDistance" || item.key() == "tipHeadDistance"))
+			throw McpToolError("Selecting strands by " + item.key() + " needs rootShape, the head they are measured from.");
 		if ((range[0].is_number() && v < range[0].get<float>()) || (range[1].is_number() && v > range[1].get<float>()))
 			return false;
 	}
@@ -1027,6 +1034,17 @@ std::string XmlNumber(double value) {
 	return json(value).dump();
 }
 
+// Reads a number like SMP, with a decimal point or comma. tinyxml2 goes by the language of the UI.
+bool ReadXmlNumber(const char* text, double& value) {
+	if (!text)
+		return false;
+	std::string s = TrimString(text);
+	std::replace(s.begin(), s.end(), ',', '.');
+	if (!s.empty() && s[0] == '+')
+		s.erase(0, 1);
+	return std::from_chars(s.data(), s.data() + s.size(), value).ec == std::errc();
+}
+
 void SetXmlVector(tinyxml2::XMLElement* element, double x, double y, double z) {
 	element->SetAttribute("x", XmlNumber(x).c_str());
 	element->SetAttribute("y", XmlNumber(y).c_str());
@@ -1398,29 +1416,31 @@ std::string EditVariantXml(const std::string& text, const json& variant, std::se
 	if (doc.Parse(text.c_str(), text.size()) != XML_SUCCESS)
 		return text;
 
-	const float limits = McpArgs::Float(variant, "limits", 1.0f);
+	const bool scaleLimits = McpArgs::Has(variant, "limits");
+	const double limits = scaleLimits ? McpArgs::Number(variant, "limits") : 1.0;
 	const json* margins = McpArgs::Find(variant, "margins");
 	std::function<void(XMLElement*)> edit = [&](XMLElement* element) {
 		const std::string tag = element->Name();
 		if (tag == "angularLowerLimit" || tag == "angularUpperLimit") {
+			double value = 0.0;
 			for (const char* axis : {"x", "y", "z"})
-				if (element->Attribute(axis))
-					element->SetAttribute(axis, element->FloatAttribute(axis) * limits);
+				if (scaleLimits && ReadXmlNumber(element->Attribute(axis), value))
+					element->SetAttribute(axis, XmlNumber(value * limits).c_str());
 		}
 		else if (tag == "bone-default" || (tag == "bone" && element->FirstChildElement())) {
 			// Also where the XML leaves it at the default
 			for (const char* name : {"linearDamping", "angularDamping"})
 				if (McpArgs::Has(variant, name))
-					XmlChild(element, name)->SetText(static_cast<float>(McpArgs::Number(variant, name)));
+					XmlChild(element, name)->SetText(XmlNumber(McpArgs::Number(variant, name)).c_str());
 		}
 		else if (tag == "per-triangle-shape" && margins) {
 			const std::string name = element->Attribute("name") ? element->Attribute("name") : "";
 			if (margins->is_number())
-				XmlChild(element, "margin")->SetText(margins->get<float>());
+				XmlChild(element, "margin")->SetText(XmlNumber(margins->get<double>()).c_str());
 			else
 				for (auto& item : margins->items())
 					if (StringsEqualInsens(item.key().c_str(), name.c_str())) { // Like SMP
-						XmlChild(element, "margin")->SetText(item.value().get<float>());
+						XmlChild(element, "margin")->SetText(XmlNumber(item.value().get<double>()).c_str());
 						outColliders.insert(item.key());
 					}
 		}
@@ -1996,7 +2016,7 @@ void AddPhysicsTools(OutfitStudioMcp& mcp) {
 				"Strands mode: the chains, each {name, and its strands}: strands (whole pieces by id from the preview: ponytails, braids, buns), hanging (parts that hang below hangBelow by id: loose "
 				"hair, which stays on the head above), selectStrands or selectHanging (ranges [least, most] or null for no limit, all have to match: tipX, tipY, tipZ, the same with mean, low and high, "
 				"top, headDistance, tipHeadDistance, vertices, and side left or right). The first chain that takes a strand gets it, whole pieces first. Strands in no chain stay on the head. "
-				"Optional: start (height of the first moving joint; default 4.7 above the anchor, or where path starts), path (points the chain runs through at its start, e.g. from the tie over the bend "
+				"Optional: start (height of the first moving joint; default 4.7 above the anchor, or where path starts. Hanging parts are followed below hangBelow only, so their chain starts at most about 1.5 above it: raise hangBelow too to start higher), path (points the chain runs through at its start, e.g. from the tie over the bend "
 				"of a ponytail), joints (default one per jointSpacing 5.3, 2 to 8), sideways (0 to 1, how much the distance from the chain sideways counts against the height; 1 for a braid lying around "
 				"the head), blendAbove and blendBelow (in joints, how the chain takes over from the head; default 0.5, and below 1.5 for hanging parts, 0.5 for whole strands), rootLength (strands that "
 				"start on the head keep their roots there over this length), hold {center, inner 0.6, outer 3.6} (the roots of a tail stay in its tie), fade {top, inner 3, outer 8.5} (strands that start "

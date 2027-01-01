@@ -17,7 +17,7 @@ Skyrim's SMP (HDT Skinned Mesh Physics) moves custom bones that an XML linked fr
 
 `make_physics_chains` with `mode: "strands"`. Every strand follows one chain, picked by where it hangs, and how far down the chain a vertex is depends only on where it is. So nothing stretches sideways, and layers at the same place move the same. Load the head collider as `rootShape`, and the body collider as `bodyShape` if there is one (built with a preset with large shapes, so there is room for all).
 
-**Loose hair** needs no more: without `chains` it gets a chain at the front left, front right and back, as far as hair hangs there, and short hair stays with the head.
+**Loose hair** needs no more: without `chains` it gets a chain at the front left, front right and back, as far as hair hangs there, and short hair stays with the head. Such a chain starts at most about 1.5 above `hangBelow`, so to move more of the hair raise that too, not only the chain's `start`.
 
 **Everything else needs its own chains.** `preview: true` lists the `strands` (whole pieces) and the `hanging` parts of them below `hangBelow`, with positions. Sort them first:
 
