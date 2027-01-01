@@ -767,6 +767,7 @@
     <ClInclude Include="src\components\MeshDeform.h" />
     <ClInclude Include="src\components\MeshRefine.h" />
     <ClInclude Include="src\components\PhysicsChains.h" />
+    <ClInclude Include="src\components\PhysicsStrands.h" />
     <ClInclude Include="src\components\PoseFit.h" />
     <ClInclude Include="src\components\PoseMath.h" />
     <ClInclude Include="src\components\SurfaceFit.h" />
@@ -897,6 +898,7 @@
     <ClCompile Include="src\components\MeshDeform.cpp" />
     <ClCompile Include="src\components\MeshRefine.cpp" />
     <ClCompile Include="src\components\PhysicsChains.cpp" />
+    <ClCompile Include="src\components\PhysicsStrands.cpp" />
     <ClCompile Include="src\components\PoseFit.cpp" />
     <ClCompile Include="src\components\PoseMath.cpp" />
     <ClCompile Include="src\components\SurfaceFit.cpp" />

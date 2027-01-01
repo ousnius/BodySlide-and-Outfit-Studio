@@ -401,6 +401,9 @@
     <ClCompile Include="tests\PhysicsChainsTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\PhysicsStrandsTest.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\PhysicsWorldSettingsTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
@@ -594,6 +597,9 @@
       <Filter>Components</Filter>
     </ClCompile>
     <ClCompile Include="src\components\PhysicsChains.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\components\PhysicsStrands.cpp">
       <Filter>Components</Filter>
     </ClCompile>
     <ClCompile Include="src\components\AddOnSliders.cpp">

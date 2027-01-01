@@ -416,6 +416,7 @@ add_library(bsos_core STATIC
 	src/components/MeshRefine.cpp
 	src/components/NormalGenLayers.cpp
 	src/components/PhysicsChains.cpp
+	src/components/PhysicsStrands.cpp
 	src/components/PoseData.cpp
 	src/components/PoseDataHkx.cpp
 	src/components/PoseDataJson.cpp
@@ -668,6 +669,7 @@ if(BSOS_BUILD_TESTS)
 		tests/MeshRefineTest.cpp
 		tests/OutfitProjectTest.cpp
 		tests/PhysicsChainsTest.cpp
+		tests/PhysicsStrandsTest.cpp
 		tests/PhysicsWorldSettingsTest.cpp
 		tests/PhysicsXmlFileTest.cpp
 		tests/PoseDataJsonTest.cpp
