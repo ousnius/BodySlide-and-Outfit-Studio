@@ -148,6 +148,7 @@ int OutfitProject::ImportNIF(std::istream& fileStream, const std::string& fileNa
 	CapturePhysicsFiles(nif, nif.GetShapes());
 
 	if (workNif.IsValid()) {
+		ReleaseUnusedBoneNodes(nif);
 		for (auto& s : nif.GetShapes()) {
 			std::string shapeName = s->name.get();
 			auto clonedShape = workNif.CloneShape(s, shapeName, &nif);

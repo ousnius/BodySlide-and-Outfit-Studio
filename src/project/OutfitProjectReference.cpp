@@ -107,6 +107,7 @@ int OutfitProject::LoadReferenceNif(const std::string& fileName, const std::stri
 
 	if (workNif.IsValid()) {
 		// Copy only reference shape
+		ReleaseUnusedBoneNodes(refNif);
 		auto clonedShape = workNif.CloneShape(refShape, shapeName, &refNif);
 		workAnim.LoadFromNif(&workNif, clonedShape);
 
@@ -239,6 +240,7 @@ int OutfitProject::LoadReference(const std::string& fileName, const std::string&
 
 	if (workNif.IsValid()) {
 		// Copy only reference shape
+		ReleaseUnusedBoneNodes(refNif);
 		auto clonedShape = workNif.CloneShape(refShape, shape, &refNif);
 		workAnim.LoadFromNif(&workNif, clonedShape);
 

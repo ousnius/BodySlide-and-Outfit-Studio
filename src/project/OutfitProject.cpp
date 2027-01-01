@@ -1104,6 +1104,34 @@ void OutfitProject::CaptureShapeDeleteState(NiShape* shape, UndoStateShapeDelete
 		state.physicsFiles = physics->second;
 }
 
+void OutfitProject::ReleaseUnusedBoneNodes(NifFile& source) {
+	std::vector<std::string> names;
+	for (NiNode* node : source.GetNodes()) {
+		const std::string name = node->name.get();
+		if (GetSkeleton().IsUnusedCustomBone(name) && workNif.FindBlockByName<NiNode>(name))
+			names.push_back(name);
+	}
+
+	// The ends of chains first, which lets the nodes above them go
+	for (bool any = true; any;) {
+		any = false;
+		for (auto name = names.begin(); name != names.end();) {
+			if (workNif.CanDeleteNode(*name)) {
+				workNif.DeleteNode(*name);
+				name = names.erase(name);
+				any = true;
+			}
+			else
+				++name;
+		}
+	}
+	for (auto& name : names) {
+		MatTransform transform;
+		if (source.GetNodeTransformToParent(name, transform))
+			workNif.FindBlockByName<NiNode>(name)->SetTransformToParent(transform);
+	}
+}
+
 NiShape* OutfitProject::RestoreDeletedShape(UndoStateShapeDelete& state) {
 	// Find the backup shape in the temp NIF
 	auto backupShapes = state.nifBackup.GetShapes();
@@ -1134,8 +1162,9 @@ NiShape* OutfitProject::RestoreDeletedShape(UndoStateShapeDelete& state) {
 
 	clothData.SetShapeSources(restoreName, state.clothSources);
 
-	// Loading registers custom bones the skeleton doesn't know, the captured skinning then replaces the stale NIF weights
-	workAnim.LoadFromNif(&workNif, restoredShape);
+	// Loading registers custom bones the skeleton doesn't know, the captured skinning then replaces the stale NIF weights.
+	// Bones it knows stay where they were edited to, the backup NIF has them as they were loaded.
+	workAnim.LoadFromNif(&workNif, restoredShape, true, true);
 	if (state.hadSkinning)
 		workAnim.SetShapeSkin(restoreName, state.bones, state.skin);
 
