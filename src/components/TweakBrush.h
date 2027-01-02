@@ -58,6 +58,7 @@ See the included LICENSE file
 #pragma once
 
 #include "Mesh.h"
+#include "OriginTransform.h"
 #include "UndoState.h"
 
 #include <cstdint>
@@ -76,6 +77,13 @@ public:
 	nifly::Vector3 normal; // Surface normal at the point of impact.
 	nifly::Vector3 view;   // View vector.
 	nifly::Vector3 center; // Center point for a transform.
+};
+
+// A model-space region in which a transform gizmo affects selected mesh vertices.
+struct TweakBrushInfluenceOrigin {
+	nifly::Vector3 position;
+	float radius = 0.0f;
+	GizmoFrame frame;
 };
 
 class TweakBrushMeshCache {
@@ -368,14 +376,61 @@ public:
 class TB_XForm : public TweakBrush {
 	TweakPickInfo pick;
 	int xformType = 0; // 0 = Move, 1 = Rotate, 2 = Scale, 3 = Uniform Scale
+	struct Region {
+		nifly::Vector3 center;
+		float radius;
+		bool mirrored;
+		GizmoFrame frame;
+	};
+	std::vector<Region> regions;
+	void PrepareRegions();
+	std::vector<TweakBrushInfluenceOrigin> influenceOrigins;
+	bool useInfluenceOrigins = false;
+	GizmoFrame activeFrame;
+	bool aligned = false;
+	bool mirrorFromRight = false;
+	bool mirrorFromPick = false;
+	float mirrorPlaneX = 0.0f;
 
 public:
 	TB_XForm();
 	virtual ~TB_XForm();
 
+	// X-mirroring is handled inside brushAction, so TweakStroke must not
+	// allocate or query a second mirrored point array for this brush.
+	virtual bool isMirrored() { return false; }
+
 	void GetWorkingPlane(nifly::Vector3& outPlaneNormal, float& outPlaneDist);
 	int CachedPointIndex(Mesh*, int query) { return query; }
 	void SetXFormType(int type) { xformType = type; }
+	void SetFrame(const GizmoFrame& frame, bool enabled, bool fromRight = false) {
+		activeFrame = frame;
+		aligned = enabled;
+		mirrorFromRight = fromRight;
+	}
+	void ConfigureManualPivot() {
+		SetXFormType(0);
+		SetFrame({}, false);
+		ClearInfluenceOrigins();
+		setMirror(false);
+	}
+	bool ConfigureIndividualOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins, int selected);
+	void SetMirrorPlaneX(float x) { mirrorPlaneX = x; }
+	void SetInfluenceOrigins(const std::vector<TweakBrushInfluenceOrigin>& origins) {
+		mirrorFromPick = false;
+		influenceOrigins = origins;
+		useInfluenceOrigins = true;
+	}
+	void strokeEnd(Mesh* mesh, UndoStateShape&) override {
+		cache.erase(mesh);
+		if (cache.empty())
+			regions.clear();
+	}
+	void ClearInfluenceOrigins() {
+		mirrorFromPick = false;
+		influenceOrigins.clear();
+		useInfluenceOrigins = false;
+	}
 
 	virtual void strokeInit(const std::vector<Mesh*>&, TweakPickInfo&, UndoStateProject&);
 	virtual bool queryPoints(

@@ -790,8 +790,14 @@
     <ClInclude Include="src\components\MeshAnalysis.h">
       <Filter>Components</Filter>
     </ClInclude>
+    <ClInclude Include="src\components\OriginTransform.h">
+      <Filter>Components</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\CursorDepth.h">
       <Filter>Rendering</Filter>
+    </ClInclude>
+    <ClInclude Include="src\components\TransferPreset.h">
+      <Filter>Components</Filter>
     </ClInclude>
     <ClInclude Include="src\components\MeshRefine.h">
       <Filter>Components</Filter>
@@ -1004,6 +1010,9 @@
       <Filter>UI\Outfit Studio</Filter>
     </ClInclude>
     <ClInclude Include="src\ui\outfitstudio\SliderDataDialog.h">
+      <Filter>UI\Outfit Studio</Filter>
+    </ClInclude>
+    <ClInclude Include="src\ui\outfitstudio\SliderTransferDialog.h">
       <Filter>UI\Outfit Studio</Filter>
     </ClInclude>
     <ClInclude Include="src\project\OutfitProject.h">
@@ -2587,6 +2596,9 @@
       <Filter>UI\Outfit Studio</Filter>
     </ClCompile>
     <ClCompile Include="src\ui\outfitstudio\SliderDataDialog.cpp">
+      <Filter>UI\Outfit Studio</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ui\outfitstudio\SliderTransferDialog.cpp">
       <Filter>UI\Outfit Studio</Filter>
     </ClCompile>
     <ClCompile Include="src\project\OutfitProject.cpp">

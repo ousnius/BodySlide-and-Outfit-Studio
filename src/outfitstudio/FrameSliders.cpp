@@ -18,11 +18,13 @@ See the included LICENSE file
 #include "files/HkxFile.h"
 #include "ui/outfitstudio/PartitionTypeChoices.h"
 #include "ui/outfitstudio/SliderDataDialog.h"
+#include "ui/outfitstudio/SliderTransferDialog.h"
 
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
 #include <sstream>
+#include <wx/display.h>
 #include <wx/grid.h>
 #include <wx/listctrl.h>
 #include <wx/textctrl.h>
@@ -113,6 +115,7 @@ void OutfitStudioFrame::createSliderGUI(const std::string& name, wxScrolledWindo
 			sliderPanel->btnSliderProp->Bind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
 			sliderPanel->btnMinus->Bind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
 			sliderPanel->btnPlus->Bind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
+			sliderPanel->btnTransfer->Bind(wxEVT_BUTTON, &OutfitStudioFrame::OnSliderTransfer, this);
 			sliderPanel->sliderCheck->Bind(wxEVT_CHECKBOX, &OutfitStudioFrame::OnSliderCheckBox, this);
 			sliderPanel->slider->Bind(wxEVT_SLIDER, &OutfitStudioFrame::OnSlider, this);
 			sliderPanel->sliderReadout->Bind(wxEVT_TEXT, &OutfitStudioFrame::OnReadoutChange, this);
@@ -305,6 +308,7 @@ void OutfitStudioFrame::HideSliderPanel(wxSliderPanel* sliderPanel) {
 	sliderPanel->btnSliderProp->Unbind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
 	sliderPanel->btnMinus->Unbind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
 	sliderPanel->btnPlus->Unbind(wxEVT_BUTTON, &OutfitStudioFrame::OnClickSliderButton, this);
+	sliderPanel->btnTransfer->Unbind(wxEVT_BUTTON, &OutfitStudioFrame::OnSliderTransfer, this);
 	sliderPanel->sliderCheck->Unbind(wxEVT_CHECKBOX, &OutfitStudioFrame::OnSliderCheckBox, this);
 	sliderPanel->slider->Unbind(wxEVT_SLIDER, &OutfitStudioFrame::OnSlider, this);
 	sliderPanel->sliderReadout->Unbind(wxEVT_TEXT, &OutfitStudioFrame::OnReadoutChange, this);
@@ -332,6 +336,7 @@ void OutfitStudioFrame::EnterSliderEdit(const std::string& sliderName) {
 			sliderPanel->btnSliderProp->Hide();
 			sliderPanel->btnMinus->Hide();
 			sliderPanel->btnPlus->Hide();
+			sliderPanel->btnTransfer->Hide();
 			sliderPanel->Layout();
 		}
 	}
@@ -352,6 +357,7 @@ void OutfitStudioFrame::EnterSliderEdit(const std::string& sliderName) {
 	sliderPanel->btnSliderProp->Show();
 	sliderPanel->btnMinus->Show();
 	sliderPanel->btnPlus->Show();
+	sliderPanel->btnTransfer->Show();
 	sliderPanel->Layout();
 	MenuEnterSliderEdit();
 
@@ -370,6 +376,7 @@ void OutfitStudioFrame::ExitSliderEdit() {
 			sliderPanel->btnSliderProp->Hide();
 			sliderPanel->btnMinus->Hide();
 			sliderPanel->btnPlus->Hide();
+			sliderPanel->btnTransfer->Hide();
 			sliderPanel->Layout();
 		}
 
@@ -938,6 +945,105 @@ void OutfitStudioFrame::OnSliderNegate(wxCommandEvent& WXUNUSED(event)) {
 	SetPendingChanges();
 }
 
+void OutfitStudioFrame::OnSliderTransfer(wxCommandEvent& WXUNUSED(event)) {
+	const wxString title = _("Slider Transfer");
+	if (!project || glView->IsPivotAnchorCaptureActive()) {
+		wxMessageBox(_("Finish picking anchors with Enter first."), title, wxOK, this);
+		return;
+	}
+
+	SliderTransferSetup setup;
+	auto* reference = project->GetBaseShape();
+	for (auto& item : selectedItems) {
+		auto* shape = item->GetShape();
+		if (shape && shape != reference && std::find(setup.receivers.begin(), setup.receivers.end(), shape) == setup.receivers.end())
+			setup.receivers.push_back(shape);
+	}
+	if (setup.receivers.empty()) {
+		wxMessageBox(_("Select one or more outfit shapes to receive the transfer."), title, wxOK, this);
+		return;
+	}
+
+	for (size_t i = 0; i < glView->GetOriginCount(); i++)
+		setup.pickedAnchors.emplace_back(glView->GetOriginShape(i), glView->GetOriginVertex(i));
+	for (auto& panel : sliderPanels)
+		if (panel.second && panel.second->sliderCheck->Get3StateValue() == wxCHK_CHECKED)
+			setup.checkedSliders.push_back(panel.first);
+	if (editor.bEditSlider)
+		setup.activeSlider = editor.activeSlider;
+
+	ProjectOperations ops(*project, editor);
+	SliderTransferDialog dialog(this, project, ops, setup);
+
+	// Line up with the top right of the viewport, next to the Meshes panel.
+	const wxRect viewport = glView->GetScreenRect();
+	const wxSize fitted = dialog.GetSize();
+	const wxRect work = wxDisplay(glView).GetClientArea();
+	dialog.Move(std::clamp(viewport.x + viewport.width - fitted.x, work.x, work.x + std::max(0, work.width - fitted.x)),
+				std::clamp(viewport.y, work.y, work.y + std::max(0, work.height - fitted.y)));
+
+	if (dialog.ShowModal() != wxID_OK || dialog.GetPlan().empty())
+		return;
+
+	const auto& plan = dialog.GetPlan();
+	const auto& targets = dialog.GetTargets();
+	const bool replace = dialog.ReplaceExisting();
+
+	size_t external = 0;
+	for (auto& batch : plan)
+		for (const auto& match : batch.targets)
+			if (project->SliderDataIsExternal(batch.name, targets[match.index].shape))
+				external++;
+
+	const size_t clearing = dialog.GetClearedGroupCount();
+	const size_t warnings = dialog.GetWarningCount();
+	if (clearing || warnings || external || plan.size() > 40 || (replace && (targets.size() > 1 || plan.size() > 1))) {
+		wxString message = wxString::Format(_("Apply changes to %zu sliders? Each changed slider uses one undo step."), plan.size());
+		if (warnings)
+			message += wxString::Format(_("\n%zu sliders have RMS fit error above 25%% of source movement. Check the fit before saving."), warnings);
+		if (clearing)
+			message += wxString::Format(_("\nExisting movement will be cleared in %zu stationary anchor groups."), clearing);
+		if (replace)
+			message += _("\nExisting target morphs listed in the analysis will be replaced.");
+		if (external)
+			message += wxString::Format(_("\n%zu linked morphs will become local copies. Undo restores movement but does not restore links."), external);
+		if (plan.size() > 40)
+			message += _("\nOnly the last 40 steps can be undone.");
+		if (wxMessageBox(message, title, wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES)
+			return;
+	}
+
+	auto validation = ops.ValidateTransferWrites(plan, targets);
+	if (!validation.ok) {
+		wxMessageBox(wxString::FromUTF8(validation.error), title, wxOK | wxICON_WARNING, this);
+		return;
+	}
+
+	RefreshFlags refresh = RefreshFlags::None;
+	wxString failure;
+	{
+		wxBusyCursor busy;
+		for (auto& batch : plan) {
+			auto undo = std::make_unique<UndoStateProject>();
+			OpResult result = ops.ApplySliderTransfer(batch, targets, replace, *undo);
+			refresh |= result.refresh;
+			if (!undo->usss.empty())
+				glView->GetUndoHistory()->PushState(std::move(undo));
+			if (!result.ok) {
+				failure = wxString::FromUTF8(result.error);
+				break;
+			}
+		}
+	}
+
+	ApplyRefresh(refresh);
+	UpdateUndoTools();
+	if (external)
+		HighlightSliderData();
+	if (!failure.empty())
+		wxMessageBox(failure + _("\nTransfer stopped. The sliders changed before it can be undone."), title, wxOK | wxICON_WARNING, this);
+}
+
 void OutfitStudioFrame::OnSliderRigidify(wxCommandEvent& WXUNUSED(event)) {
 	if (!ShapeSelectionCheck())
 		return;
@@ -1418,6 +1524,7 @@ void OutfitStudioFrame::ShowSliderProperties(const std::string& sliderName) {
 					d->btnSliderProp->SetName(sn + "|btnSliderProp");
 					d->btnMinus->SetName(sn + "|btnMinus");
 					d->btnPlus->SetName(sn + "|btnPlus");
+					d->btnTransfer->SetName(sn + "|btnTransfer");
 					d->sliderCheck->SetName(sn + "|check");
 					d->sliderReadout->SetName(sn + "|readout");
 					d->sliderName->SetLabel(sn);

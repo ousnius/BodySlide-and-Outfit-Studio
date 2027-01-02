@@ -348,6 +348,11 @@ void OutfitProject::ApplyShapeMeshUndo(NiShape* shape, std::vector<float>& mask,
 	const std::vector<UndoStateTriangle>& delTris = bUndo ? uss.addTris : uss.delTris;
 	const std::vector<UndoStateTriangle>& addTris = bUndo ? uss.delTris : uss.addTris;
 
+	// Vertex indices are the identity of viewport-local pivot anchors. Notify before
+	// any vertex-array mutation; triangle-only edits leave those indices intact.
+	if ((!delVerts.empty() || !addVerts.empty()) && host)
+		host->OnShapeTopologyChanging(shape->name.get());
+
 	// Gather data
 	std::vector<Triangle> tris;
 	shape->GetTriangles(tris);

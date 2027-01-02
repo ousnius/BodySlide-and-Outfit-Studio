@@ -51,6 +51,7 @@ wxEND_EVENT_TABLE()
 
 wxGLPanel::wxGLPanel(wxWindow* parent, const wxSize& size, const wxGLAttributes& attribs)
 	: wxGLCanvas(parent, attribs, wxID_ANY, wxDefaultPosition, size, wxFULL_REPAINT_ON_RESIZE) {
+	gls.SetBeforeRender([this]() { RefreshAttachedPivot(); });
 	context = std::make_unique<wxGLContext>(this, nullptr, &GLSurface::GetGLContextAttribs());
 }
 
@@ -274,6 +275,8 @@ void wxGLPanel::UpdateMeshVertices(const std::string& shapeName, std::vector<Vec
 
 		if (recalcNormals)
 			m->SmoothNormals();
+
+		MarkAttachedPivotDirty(shapeName);
 	}
 
 	if (render)
@@ -305,6 +308,7 @@ void wxGLPanel::DeleteMesh(const std::string& shape) {
 }
 
 void wxGLPanel::Cleanup() {
+	ClearAttachedPivot();
 	XMoveMesh = nullptr;
 	YMoveMesh = nullptr;
 	ZMoveMesh = nullptr;

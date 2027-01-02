@@ -61,6 +61,7 @@ public:
 	virtual void OnAnimationChanged() {}
 	virtual void OnPartitionsChanged() {}
 	virtual void OnShapeDeleting(nifly::NiShape* WXUNUSED(shape)) {}
+	virtual void OnShapeTopologyChanging(const std::string& WXUNUSED(shapeName)) {}
 
 	// Deletes the sliders that are about to be replaced by merged reference sliders.
 	virtual void DeleteSlidersForMerge(bool WXUNUSED(keepSliders), bool WXUNUSED(keepZaps)) {}

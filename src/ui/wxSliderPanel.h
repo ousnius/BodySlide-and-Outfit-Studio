@@ -19,6 +19,7 @@ public:
 	wxBitmapButton* btnSliderProp = nullptr;
 	wxButton* btnMinus = nullptr;
 	wxButton* btnPlus = nullptr;
+	wxBitmapButton* btnTransfer = nullptr;
 	wxCheckBox* sliderCheck = nullptr;
 	wxStaticText* sliderName = nullptr;
 	wxSlider* slider = nullptr;

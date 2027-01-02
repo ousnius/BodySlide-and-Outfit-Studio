@@ -23,6 +23,17 @@ See the included LICENSE file
 using namespace nifly;
 
 void wxGLPanel::OnKeys(wxKeyEvent& event) {
+	if (pivotAnchorCaptureActive && !event.HasAnyModifiers()) {
+		if (event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER) {
+			CommitPivotAnchorCapture();
+			return;
+		}
+		if (event.GetKeyCode() == WXK_ESCAPE) {
+			CancelPivotAnchorCapture();
+			return;
+		}
+	}
+
 	// No editing shortcuts while an animation is playing.
 	if (os && os->animation->IsPlaying()) {
 		event.Skip();
@@ -306,8 +317,11 @@ void wxGLPanel::OnMouseMove(wxMouseEvent& event) {
 
 	if (lbuttonDown || isMovingVertex || isSlidingEdge) {
 		isLDragging = true;
-		if (rejectedTransform) {
-			// A click on a disabled handle must not pan the viewport.
+		if (isAdjustingPivotAnchorRadius) {
+			UpdatePivotAnchorRadius(event.GetPosition());
+		}
+		else if (isSelectingPivotAnchor || rejectedTransform) {
+			// A click on a marker or disabled handle must not pan the viewport.
 		}
 		else if (isPhysicsGrabbing) {
 			UpdatePhysicsGrab(event.GetPosition());
@@ -476,6 +490,15 @@ void wxGLPanel::OnLeftDown(wxMouseEvent& event) {
 	if (os && os->animation->IsPlaying())
 		return;
 
+	if (pivotAnchorCaptureActive) {
+		isCapturingPivotAnchor = true;
+		CapturePivotAnchor(event.GetPosition());
+		return;
+	}
+
+	if (activeTool == ToolID::OriginRadius && StartPivotAnchorInteraction(event.GetPosition()))
+		return;
+
 	// A grab feeds the running simulation and never touches the mesh data, so
 	// while it is armed it takes the click ahead of the editing tools. Missing
 	// the simulated mesh leaves the click to them as if it were not.
@@ -579,10 +602,28 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 	if (GetCapture() == this)
 		ReleaseMouse();
 
-	if (rejectedTransform) {
+	if (isCapturingPivotAnchor || rejectedTransform) {
 		rejectedTransform = false;
+		isCapturingPivotAnchor = false;
 		lbuttonDown = false;
 		isLDragging = false;
+		gls.RenderOneFrame();
+		return;
+	}
+
+	if (isAdjustingPivotAnchorRadius) {
+		EndPivotAnchorRadiusDrag();
+		lbuttonDown = false;
+		isLDragging = false;
+		gls.RenderOneFrame();
+		return;
+	}
+
+	if (isSelectingPivotAnchor) {
+		isSelectingPivotAnchor = false;
+		lbuttonDown = false;
+		isLDragging = false;
+		os->PopupBrushSettings(os->brushSettings);
 		gls.RenderOneFrame();
 		return;
 	}
@@ -640,6 +681,7 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 	if (isTransforming) {
 		EndTransform();
 		isTransforming = false;
+		UpdateAttachedPivot();
 	}
 
 	if (isMovingPivot) {
@@ -658,10 +700,14 @@ void wxGLPanel::OnLeftUp(wxMouseEvent& event) {
 }
 
 void wxGLPanel::OnCaptureLost(wxMouseCaptureLostEvent& WXUNUSED(event)) {
-	if (rejectedTransform) {
+	if (isCapturingPivotAnchor || rejectedTransform) {
 		rejectedTransform = false;
+		isCapturingPivotAnchor = false;
 		lbuttonDown = false;
 	}
+	if (isAdjustingPivotAnchorRadius)
+		EndPivotAnchorRadiusDrag();
+	isSelectingPivotAnchor = false;
 	if (isPhysicsGrabbing)
 		EndPhysicsGrab();
 
@@ -693,6 +739,7 @@ void wxGLPanel::OnCaptureLost(wxMouseCaptureLostEvent& WXUNUSED(event)) {
 	if (isTransforming) {
 		EndTransform();
 		isTransforming = false;
+		UpdateAttachedPivot();
 	}
 
 	if (isMovingPivot) {
