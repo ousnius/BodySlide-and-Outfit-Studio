@@ -23,15 +23,17 @@ See the included LICENSE file
 using namespace nifly;
 
 void OutfitStudioFrame::SelectTool(ToolID tool) {
+	CloseBrushSettings();
 	UpdateEdgeSlideToolOptionsUI(tool);
 
-	if (tool == ToolID::Select) {
+	if (tool == ToolID::Select || tool == ToolID::OriginRadius) {
 		glView->SetEditMode(false);
 		glView->SetBrushMode(false);
 		glView->SetActiveTool(tool);
 
-		menuBar->Check(XRCID("btnSelect"), true);
-		toolBarH->ToggleTool(XRCID("btnSelect"), true);
+		const int id = tool == ToolID::Select ? XRCID("btnSelect") : XRCID("btnOriginRadius");
+		menuBar->Check(id, true);
+		toolBarH->ToggleTool(id, true);
 
 		ReEnableToolOptionsUI();
 		ReToggleToolOptionsUI();
@@ -193,8 +195,9 @@ void OutfitStudioFrame::ReEnableToolOptionsUI() {
 
 	UpdateEdgeSlideToolOptionsUI(toolid);
 
-	menuBar->Enable(XRCID("btnXMirror"), isBrush || isMV);
-	tbvHider.Show(XRCID("btnXMirror"), isBrush || isMV);
+	const bool canUseXMirror = isBrush || isMV;
+	menuBar->Enable(XRCID("btnXMirror"), canUseXMirror);
+	tbvHider.Show(XRCID("btnXMirror"), canUseXMirror);
 	menuBar->Enable(XRCID("btnConnected"), isBrush);
 	tbvHider.Show(XRCID("btnConnected"), isBrush);
 	menuBar->Enable(XRCID("btnMerge"), isMV);
@@ -234,8 +237,9 @@ void OutfitStudioFrame::ReToggleToolOptionsUI() {
 
 	menuBar->Check(XRCID("btnTransform"), transformMode);
 	toolBarV->ToggleTool(XRCID("btnTransform"), transformMode);
-	menuBar->Check(XRCID("btnXMirror"), (isBrush || isMV) && xMirror);
-	toolBarV->ToggleTool(XRCID("btnXMirror"), (isBrush || isMV) && xMirror);
+	const bool canUseXMirror = isBrush || isMV;
+	menuBar->Check(XRCID("btnXMirror"), canUseXMirror && xMirror);
+	toolBarV->ToggleTool(XRCID("btnXMirror"), canUseXMirror && xMirror);
 	menuBar->Check(XRCID("btnConnected"), isBrush && connOnly);
 	toolBarV->ToggleTool(XRCID("btnConnected"), isBrush && connOnly);
 	menuBar->Check(XRCID("btnMerge"), isMV && merge);
@@ -261,7 +265,7 @@ void OutfitStudioFrame::CloseBrushSettings() {
 void OutfitStudioFrame::PopupBrushSettings(wxWindow* popupAt) {
 	CloseBrushSettings();
 
-	if (!glView->GetBrushMode())
+	if (!glView->GetBrushMode() && glView->GetActiveTool() != ToolID::OriginRadius)
 		return;
 
 	wxPoint popupPos;
@@ -336,6 +340,7 @@ void OutfitStudioFrame::CheckBrushBounds() {
 // The tool each tool button selects
 static const std::pair<const char*, ToolID> ToolButtons[] = {
 	{"btnSelect", ToolID::Select},
+	{"btnOriginRadius", ToolID::OriginRadius},
 	{"btnTransform", ToolID::Transform},
 	{"btnPivot", ToolID::Pivot},
 	{"btnVertexEdit", ToolID::VertexEdit},
@@ -353,6 +358,79 @@ static const std::pair<const char*, ToolID> ToolButtons[] = {
 	{"btnSplitEdgeTool", ToolID::SplitEdge},
 	{"btnMoveVertexTool", ToolID::MoveVertex},
 };
+
+void OutfitStudioFrame::OnEditPivotAnchors(wxCommandEvent& WXUNUSED(event)) {
+	if (!glView)
+		return;
+
+	if (glView->IsPivotAnchorCaptureActive())
+		glView->CancelPivotAnchorCapture();
+	else
+		glView->BeginPivotAnchorCapture();
+
+	UpdatePivotAnchorTools(glView->IsPivotAnchorCaptureActive(), !glView->IsPivotAnchorCaptureActive() && glView->HasPivotAnchors());
+}
+
+void OutfitStudioFrame::OnClearPivotAnchors(wxCommandEvent& WXUNUSED(event)) {
+	if (glView)
+		glView->ClearPivotAnchors();
+}
+
+void OutfitStudioFrame::OnGizmoOption(wxCommandEvent& event) {
+	const int id = event.GetId();
+	const bool checked = event.IsChecked();
+	if (id == XRCID("editGizmoXMirror"))
+		glView->SetGizmoXMirror(checked);
+	else if (id == XRCID("editIndividualOrigins"))
+		glView->SetIndividualOrigins(checked);
+	else if (id == XRCID("editNormalOrientation"))
+		glView->SetNormalOrientation(checked);
+	else if (id == XRCID("editShowOriginAxes"))
+		glView->SetShowOriginAxes(checked);
+
+	// The same command comes from the menu and the toolbar; keep both in sync.
+	menuBar->Check(id, checked);
+	toolBarV->ToggleTool(id, checked);
+}
+
+void OutfitStudioFrame::UpdatePivotAnchorTools(bool editing, bool committed) {
+	const bool active = editing || committed;
+	const bool hasProjectShapes = project && project->GetWorkNif() && !project->GetWorkNif()->GetShapes().empty();
+	const bool canEdit = hasProjectShapes && (currentTabButton == meshTabButton || currentTabButton == lightsTabButton);
+	const bool canClear = canEdit && active;
+	const bool canEditRadius = canEdit && !editing && glView && glView->UsesIndividualOrigins();
+	if (!canEditRadius && glView && glView->GetActiveTool() == ToolID::OriginRadius)
+		SelectTool(ToolID::Select);
+	if (toolBarH)
+		toolBarH->EnableTool(XRCID("btnOriginRadius"), canEditRadius);
+	if (menuBar) {
+		menuBar->Enable(XRCID("btnOriginRadius"), canEditRadius);
+		menuBar->Check(XRCID("editPivotAnchors"), active);
+		menuBar->Enable(XRCID("editPivotAnchors"), canEdit);
+		menuBar->Enable(XRCID("editClearPivotAnchors"), canClear);
+	}
+	if (toolBarV) {
+		const int editId = XRCID("btnEditPivotAnchors");
+		toolBarV->ToggleTool(editId, active);
+		toolBarV->EnableTool(editId, canEdit);
+		toolBarV->EnableTool(XRCID("btnClearPivotAnchors"), canClear);
+
+		// Each icon swap re-lays out the toolbar, so only swap when the state changes.
+		const int iconState = editing ? 2 : (committed ? 1 : 0);
+		if (iconState != pivotAnchorIconState) {
+			pivotAnchorIconState = iconState;
+			const wxString imageDir = wxString::FromUTF8(Config["AppDir"].c_str()) + "/res/images/";
+			const wxSize iconSize(24, 24);
+			const char* iconName = editing ? "PivotAnchorsEditing.svg" : (committed ? "PivotAnchorsCommitted.svg" : "PivotAnchors.svg");
+			const wxBitmapBundle icon = wxBitmapBundle::FromSVGFile(imageDir + iconName, iconSize);
+			const wxBitmapBundle disabledIcon = active ? icon : wxBitmapBundle::FromSVGFile(imageDir + "PivotAnchors_d.svg", iconSize);
+			if (icon.IsOk())
+				toolBarV->SetToolNormalBitmap(editId, icon);
+			if (disabledIcon.IsOk())
+				toolBarV->SetToolDisabledBitmap(editId, disabledIcon);
+		}
+	}
+}
 
 void OutfitStudioFrame::OnSelectTool(wxCommandEvent& event) {
 	ToolID tool = ToolID::Any;

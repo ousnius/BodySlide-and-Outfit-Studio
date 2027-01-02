@@ -11,6 +11,7 @@ See the included LICENSE file
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -32,6 +33,8 @@ public:
 
 private:
 	wxGLCanvas* canvas = nullptr;
+	std::function<void()> beforeRender;
+	bool inBeforeRender = false;
 	wxGLContext* context = nullptr;
 
 	glm::mat4x4 matProjection = glm::identity<glm::mat4x4>();
@@ -407,9 +410,13 @@ public:
 		bool operator()(const Mesh* lhs, const Mesh* rhs) { return rhs->overlayLayer > lhs->overlayLayer; }
 	};
 
+	// Runs before every frame is drawn, to bring overlays up to date in one place.
+	// Render requests made from inside it are dropped, the frame is drawn right after.
+	void SetBeforeRender(std::function<void()> callback) { beforeRender = std::move(callback); }
 	void RenderOneFrame();
 	// Draws the scene into the bound framebuffer, using the current viewport
 	void RenderScene();
+	void RunBeforeRender();
 
 	// Renders the scene offscreen at the given size, as RGBA rows from top to bottom
 	bool RenderToImage(uint32_t width, uint32_t height, std::vector<uint8_t>& outRGBA, int samples = 4);

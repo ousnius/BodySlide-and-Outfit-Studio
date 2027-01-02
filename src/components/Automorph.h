@@ -108,6 +108,7 @@ public:
 						  int iterations,
 						  float strength);
 
+	bool CanWriteResult(const std::string& set, const std::string& target) const { return resultDiffData.CanWriteSet(set, target); }
 	void SetResultDataName(const std::string& shapeName, const std::string& sliderName, const std::string& dataName);
 	std::string ResultDataName(const std::string& shapeName, const std::string& sliderName);
 

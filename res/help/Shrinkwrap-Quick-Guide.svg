@@ -1,0 +1,420 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1620" height="1260" viewBox="0 0 1620 1260" role="img" aria-labelledby="title desc"><title id="title">Outfit Studio | Shrinkwrap controls</title><desc id="desc">Camera navigation, vertex and lattice selection, projection, creating vertex groups and using attachments. Diagrams show the difference between a loop and a connected piece. Escape closes an idle preview without applying changes.</desc>
+<style>
+  @media screen and (prefers-color-scheme: dark) {
+    [fill="#ffffff"] { fill: #202124 }
+    [stroke="#ffffff"] { stroke: #202124 }
+    [fill="#162837"] { fill: #f5f7fa }
+    [stroke="#162837"] { stroke: #f5f7fa }
+    [fill="#283e4d"] { fill: #e0e5eb }
+    [fill="#495e6d"] { fill: #b8c6d1 }
+    [stroke="#495e6d"] { stroke: #b8c6d1 }
+    [fill="#155781"] { fill: #84cdff }
+    [stroke="#155781"] { stroke: #84cdff }
+    [fill="#953821"] { fill: #ff9e80 }
+    [fill="#8094a1"] { fill: #98afc1 }
+    [stroke="#8094a1"] { stroke: #98afc1 }
+    [stroke="#8a9dab"] { stroke: #8999ab }
+    [fill="#bcd7e9"] { fill: #325e7b }
+    [stroke="#c4d0d8"] { stroke: #536272 }
+    [fill="#c4dceb"] { fill: #285671 }
+    [fill="#ced9df"] { fill: #101316 }
+    [fill="#d9e9f2"] { fill: #213f54 }
+    [stroke="#dce3e8"] { stroke: #404850 }
+    [fill="#e6eaed"] { fill: #3a424a }
+    [fill="#f0f4f6"] { fill: #373e45 }
+    [fill="#f5f8fa"] { fill: #30373e }
+    [fill="#fafbfc"] { fill: #2a3036 }
+  }
+</style>
+<rect width="1620" height="1260" fill="#ffffff"/><g font-family="Liberation Sans, Arial, sans-serif">
+<text x="50" y="42" font-size="18" fill="#155781" font-weight="700" letter-spacing="2.25">OUTFIT STUDIO</text>
+<text x="1570" y="42" font-size="17" fill="#495e6d" font-weight="700" text-anchor="end" letter-spacing="1.8">TOOL REFERENCE</text>
+<text x="48" y="102" font-size="52" fill="#162837" font-weight="700">Shrinkwrap</text>
+<text x="1570" y="97" font-size="24" fill="#283e4d" text-anchor="end">Shape  /  Shrinkwrap…</text>
+<path d="M50 122h1520" stroke="#162837" stroke-width="2" fill="none" />
+<text x="50" y="156" font-size="21" fill="#283e4d">Select one or more shapes. To edit a slider, enter slider edit mode before opening Shrinkwrap. Choose the reference mesh under Surface.</text>
+<path d="M810 189V1139" stroke="#c4d0d8" stroke-width="1.3" fill="none" />
+<text x="50" y="204" font-size="27" fill="#162837" font-weight="700">Camera and display</text>
+<path d="M50 217h720" stroke="#155781" stroke-width="1.7" fill="none" />
+<text x="770" y="204" font-size="18" fill="#495e6d" text-anchor="end">Right-click in the viewport to focus it.</text>
+<g transform="translate(51,230)"><title>Right button</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M22 14V10Q22 1 12 1V14Z" stroke="#155781" stroke-width="0" fill="#155781" />
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#ffffff" stroke="#495e6d" stroke-width="1.1"/>
+</g>
+<text x="84" y="252" font-size="18" fill="#283e4d">Right-drag</text>
+<text x="342" y="253" font-size="20" fill="#283e4d">Rotate the camera.</text>
+<path d="M50 268h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<g transform="translate(51,274)"><title>Middle button held</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#155781" stroke="#155781" stroke-width="1.1"/>
+<path d="M8 7.7h7" stroke="#ffffff" stroke-width="1.5" fill="none" />
+</g>
+<text x="84" y="296" font-size="18" fill="#283e4d">Hold wheel and drag</text>
+<text x="342" y="297" font-size="20" fill="#283e4d">Pan the camera.</text>
+<path d="M50 312h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<g transform="translate(51,318)"><title>Scroll wheel</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#155781" stroke="#155781" stroke-width="1.1"/>
+<path d="M31 2V28M27 7l4 -5 4 5M27 23l4 5 4 -5" stroke="#155781" stroke-width="1.9" fill="none" />
+</g>
+<text x="96" y="340" font-size="18" fill="#283e4d">Scroll</text>
+<text x="342" y="341" font-size="20" fill="#283e4d">Zoom.</text>
+<path d="M50 356h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="363" width="72" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="363" width="72" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="86" y="384" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Shift</text>
+<text x="135" y="384" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<g transform="translate(150,362)"><title>Scroll wheel</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#155781" stroke="#155781" stroke-width="1.1"/>
+<path d="M31 2V28M27 7l4 -5 4 5M27 23l4 5 4 -5" stroke="#155781" stroke-width="1.9" fill="none" />
+</g>
+<text x="195" y="384" font-size="18" fill="#283e4d">Scroll</text>
+<text x="342" y="385" font-size="20" fill="#283e4d">Zoom in smaller steps.</text>
+<path d="M50 400h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="407" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="407" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="66" y="428" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">W</text>
+<text x="342" y="429" font-size="20" fill="#283e4d">Toggle the wireframe overlay.</text>
+<path d="M50 444h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<text x="50" y="472" font-size="18" fill="#283e4d">Numpad</text>
+<rect x="129" y="451" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="129" y="451" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="145" y="472" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">1</text>
+<text x="174" y="472" font-size="19" fill="#495e6d" text-anchor="middle">/</text>
+<rect x="188" y="451" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="188" y="451" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="204" y="472" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">3</text>
+<text x="233" y="472" font-size="19" fill="#495e6d" text-anchor="middle">/</text>
+<rect x="247" y="451" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="247" y="451" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="263" y="472" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">7</text>
+<text x="342" y="473" font-size="20" fill="#283e4d">Front / right / top orthographic view.</text>
+<path d="M50 488h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<text x="50" y="516" font-size="18" fill="#283e4d">Numpad</text>
+<rect x="129" y="495" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="129" y="495" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="145" y="516" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">5</text>
+<text x="342" y="517" font-size="20" fill="#283e4d">Switch between perspective and orthographic.</text>
+<text x="50" y="562" font-size="27" fill="#162837" font-weight="700">Selection</text>
+<path d="M50 575h720" stroke="#155781" stroke-width="1.7" fill="none" />
+<text x="770" y="562" font-size="18" fill="#495e6d" text-anchor="end">Enable Select vertices or Show cage.</text>
+<g transform="translate(51,589)"><title>Left button</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M1 14V10Q1 1 11 1V14Z" stroke="#155781" stroke-width="0" fill="#155781" />
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#ffffff" stroke="#495e6d" stroke-width="1.1"/>
+</g>
+<text x="84" y="611" font-size="18" fill="#283e4d">Left-drag</text>
+<text x="342" y="612" font-size="20" fill="#283e4d">Draw a box to replace the selection.</text>
+<path d="M50 627h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="634" width="72" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="634" width="72" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="86" y="655" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Shift</text>
+<text x="135" y="655" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<g transform="translate(150,633)"><title>Left button</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M1 14V10Q1 1 11 1V14Z" stroke="#155781" stroke-width="0" fill="#155781" />
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#ffffff" stroke="#495e6d" stroke-width="1.1"/>
+</g>
+<text x="183" y="655" font-size="18" fill="#283e4d">Drag</text>
+<text x="342" y="656" font-size="20" fill="#283e4d">Add the points inside the box.</text>
+<path d="M50 671h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="678" width="61" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="678" width="61" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="80.5" y="699" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Ctrl</text>
+<text x="124" y="699" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<g transform="translate(139,677)"><title>Left button</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M1 14V10Q1 1 11 1V14Z" stroke="#155781" stroke-width="0" fill="#155781" />
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#ffffff" stroke="#495e6d" stroke-width="1.1"/>
+</g>
+<text x="172" y="699" font-size="18" fill="#283e4d">Drag</text>
+<text x="342" y="700" font-size="20" fill="#283e4d">Deselect the points inside the box.</text>
+<path d="M50 715h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="722" width="72" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="722" width="72" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="86" y="743" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Shift</text>
+<text x="135" y="743" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<g transform="translate(150,721)"><title>Left button</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M1 14V10Q1 1 11 1V14Z" stroke="#155781" stroke-width="0" fill="#155781" />
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#ffffff" stroke="#495e6d" stroke-width="1.1"/>
+</g>
+<text x="183" y="743" font-size="18" fill="#283e4d">Click</text>
+<text x="342" y="744" font-size="20" fill="#283e4d">Select or deselect one point.</text>
+<path d="M50 759h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="766" width="51" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="766" width="51" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="75.5" y="787" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Alt</text>
+<text x="114" y="787" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<g transform="translate(129,765)"><title>Left button</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M1 14V10Q1 1 11 1V14Z" stroke="#155781" stroke-width="0" fill="#155781" />
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#ffffff" stroke="#495e6d" stroke-width="1.1"/>
+</g>
+<text x="162" y="787" font-size="18" fill="#283e4d">Click</text>
+<text x="342" y="788" font-size="20" fill="#283e4d">Cycle through overlapping points or groups.</text>
+<path d="M50 803h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="810" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="810" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="66" y="831" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">A</text>
+<text x="95" y="831" font-size="19" fill="#495e6d" text-anchor="middle">/</text>
+<rect x="109" y="810" width="51" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="109" y="810" width="51" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="134.5" y="831" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Alt</text>
+<text x="173" y="831" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<rect x="187" y="810" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="187" y="810" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="203" y="831" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">A</text>
+<text x="342" y="832" font-size="20" fill="#283e4d">Select all / clear the selection.</text>
+<path d="M50 847h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="854" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="854" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="66" y="875" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">L</text>
+<text x="95" y="875" font-size="19" fill="#495e6d" text-anchor="middle">/</text>
+<rect x="109" y="854" width="72" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="109" y="854" width="72" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="145" y="875" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Shift</text>
+<text x="194" y="875" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<rect x="208" y="854" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="208" y="854" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="224" y="875" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">L</text>
+<text x="342" y="876" font-size="20" fill="#283e4d">Select / deselect a connected mesh piece.</text>
+<text x="50" y="917" font-size="27" fill="#162837" font-weight="700">Lattice and Section path</text>
+<path d="M50 930h720" stroke="#155781" stroke-width="1.7" fill="none" />
+<text x="770" y="917" font-size="18" fill="#495e6d" text-anchor="end">Requires a visible cage.</text>
+<rect x="50" y="946" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="946" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="66" y="967" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">B</text>
+<text x="89" y="967" font-size="18" fill="#283e4d">then</text>
+<g transform="translate(141,945)"><title>Left button</title>
+<rect x="0" y="0" width="23" height="32" rx="10" fill="#ffffff" stroke="#495e6d" stroke-width="1.7"/>
+<path d="M1 14V10Q1 1 11 1V14Z" stroke="#155781" stroke-width="0" fill="#155781" />
+<path d="M0 14.5H23M11.5 0V14" stroke="#495e6d" stroke-width="1.2" fill="none" />
+<rect x="8.2" y="3.3" width="6.6" height="10" rx="3" fill="#ffffff" stroke="#495e6d" stroke-width="1.1"/>
+</g>
+<text x="174" y="967" font-size="18" fill="#283e4d">Drag</text>
+<text x="342" y="968" font-size="20" fill="#283e4d">Draw a new box even over a gizmo handle.</text>
+<path d="M50 983h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="990" width="51" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="990" width="51" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="75.5" y="1011" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Tab</text>
+<text x="342" y="1012" font-size="20" fill="#283e4d">Cycle points near the last selected cage point.</text>
+<path d="M50 1027h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="1034" width="61" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="1034" width="61" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="80.5" y="1055" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Ctrl</text>
+<text x="124" y="1055" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<rect x="138" y="1034" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="138" y="1034" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="154" y="1055" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">I</text>
+<text x="342" y="1056" font-size="20" fill="#283e4d">Invert the selection.</text>
+<path d="M50 1071h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="1078" width="61" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="1078" width="61" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="80.5" y="1099" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Ctrl</text>
+<text x="124" y="1099" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<text x="138" y="1099" font-size="18" fill="#283e4d">Numpad</text>
+<rect x="217" y="1078" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="217" y="1078" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="233" y="1099" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">+</text>
+<text x="262" y="1099" font-size="19" fill="#495e6d" text-anchor="middle">/</text>
+<rect x="276" y="1078" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="276" y="1078" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="292" y="1099" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">−</text>
+<text x="342" y="1100" font-size="20" fill="#283e4d">Grow / shrink the selection by one layer.</text>
+<path d="M50 1115h720" stroke="#dce3e8" stroke-width="1" fill="none" />
+<rect x="50" y="1122" width="61" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="1122" width="61" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="80.5" y="1143" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Ctrl</text>
+<text x="124" y="1143" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<rect x="138" y="1122" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="138" y="1122" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="154" y="1143" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Z</text>
+<text x="183" y="1143" font-size="19" fill="#495e6d" text-anchor="middle">/</text>
+<rect x="197" y="1122" width="61" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="197" y="1122" width="61" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="227.5" y="1143" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Ctrl</text>
+<text x="271" y="1143" font-size="19" fill="#495e6d" text-anchor="middle">+</text>
+<rect x="285" y="1122" width="32" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="285" y="1122" width="32" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="301" y="1143" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Y</text>
+<text x="342" y="1144" font-size="20" fill="#283e4d">Undo / redo the last cage edit.</text>
+<text x="850" y="204" font-size="27" fill="#162837" font-weight="700">Projection</text>
+<path d="M850 217h720" stroke="#155781" stroke-width="1.7" fill="none" />
+<text x="1570" y="204" font-size="18" fill="#495e6d" text-anchor="end">Cross-section at zero offset</text>
+<g transform="translate(354.3 -49) scale(1.13) translate(-317 0)">
+<text x="911" y="274" font-size="20" fill="#162837" font-weight="700" text-anchor="middle">Preserve Shape off</text>
+<g transform="translate(756 287)">
+<rect x="27" y="92" width="256" height="12" fill="#e6eaed"/>
+<path d="M27 92h256" stroke="#495e6d" stroke-width="1.6" fill="none" />
+<path d="M79,9L210,9L229,37L98,37Z" stroke="#8094a1" stroke-width="1.7" fill="none" stroke-dasharray="5 4"/>
+<path d="M79 13V79" stroke="#495e6d" stroke-width="1.4" fill="none" />
+<path d="M75 73l4 7 4 -7" stroke="#495e6d" stroke-width="1.4" fill="none" />
+<path d="M210 13V79" stroke="#495e6d" stroke-width="1.4" fill="none" />
+<path d="M206 73l4 7 4 -7" stroke="#495e6d" stroke-width="1.4" fill="none" />
+<path d="M229 41V79" stroke="#495e6d" stroke-width="1.4" fill="none" />
+<path d="M225 73l4 7 4 -7" stroke="#495e6d" stroke-width="1.4" fill="none" />
+<path d="M98 41V79" stroke="#495e6d" stroke-width="1.4" fill="none" />
+<path d="M94 73l4 7 4 -7" stroke="#495e6d" stroke-width="1.4" fill="none" />
+<path d="M79,92L210,92L229,92L98,92Z" stroke="#155781" stroke-width="2.7" fill="none" />
+<circle cx="79" cy="92" r="3.8" fill="#155781"/>
+<circle cx="210" cy="92" r="3.8" fill="#155781"/>
+<circle cx="229" cy="92" r="3.8" fill="#155781"/>
+<circle cx="98" cy="92" r="3.8" fill="#155781"/>
+</g>
+<text x="911" y="422" font-size="17" fill="#283e4d" text-anchor="middle">Vertices project independently.</text>
+<text x="1237" y="274" font-size="20" fill="#162837" font-weight="700" text-anchor="middle">Preserve Shape on</text>
+<g transform="translate(1082 287)">
+<rect x="27" y="92" width="256" height="12" fill="#e6eaed"/>
+<path d="M27 92h256" stroke="#495e6d" stroke-width="1.6" fill="none" />
+<path d="M79,9L210,9L229,37L98,37Z" stroke="#8094a1" stroke-width="1.7" fill="none" stroke-dasharray="5 4"/>
+<path d="M154 23V66" stroke="#495e6d" stroke-width="1.5" fill="none" />
+<path d="M149 57L154 66L159 57" stroke="#495e6d" stroke-width="1.5" fill="none" />
+<path d="M79,64L210,64L229,92L98,92Z" stroke="#155781" stroke-width="2.7" fill="#d9e9f2" />
+<circle cx="79" cy="64" r="3.8" fill="#155781"/>
+<circle cx="210" cy="64" r="3.8" fill="#155781"/>
+<circle cx="229" cy="92" r="3.8" fill="#155781"/>
+<circle cx="98" cy="92" r="3.8" fill="#155781"/>
+</g>
+<text x="1237" y="422" font-size="17" fill="#283e4d" text-anchor="middle">The group retains its profile.</text>
+<path d="M780 452h36" stroke="#8094a1" stroke-width="1.7" fill="none" stroke-dasharray="5 4"/>
+<text x="827" y="458" font-size="17" fill="#495e6d">Original profile</text>
+<path d="M988 452h36" stroke="#155781" stroke-width="2.7" fill="none" />
+<text x="1035" y="458" font-size="17" fill="#495e6d">Result</text>
+<path d="M1150 452h36" stroke="#495e6d" stroke-width="1.5" fill="none" />
+<text x="1197" y="458" font-size="17" fill="#495e6d">Surface</text>
+
+</g>
+<text x="850" y="518" font-size="27" fill="#162837" font-weight="700">Vertex groups</text>
+<path d="M850 531h720" stroke="#155781" stroke-width="1.7" fill="none" />
+<text x="1570" y="518" font-size="18" fill="#495e6d" text-anchor="end">Projection mode only</text>
+<text x="850" y="562" font-size="21" fill="#283e4d">Vertex groups require exactly one selected shape and Preserve Shape on.</text>
+<text x="850" y="591" font-size="21" fill="#283e4d">Enable Select vertices and select a complete loop. Click Repeat to create</text>
+<text x="850" y="620" font-size="21" fill="#283e4d">groups automatically. This works best with matching loops along the mesh.</text>
+<text x="850" y="649" font-size="21" fill="#283e4d">Turn off Select vertices to preview the fit and click a group to select it.</text>
+<g transform="translate(895,669)" stroke-linejoin="round">
+<path d="M7,22L22,10L68,8.2L53,20.2Z" stroke="#8094a1" stroke-width="1" fill="#f0f4f6" />
+<path d="M7,22L12,66L58,64.2L53,20.2Z" stroke="#8094a1" stroke-width="1.2" fill="#fafbfc" />
+<path d="M53,20.2L68,8.2L114,6.399999999999999L99,18.4Z" stroke="#8094a1" stroke-width="1" fill="#f0f4f6" />
+<path d="M53,20.2L58,64.2L104,62.4L99,18.4Z" stroke="#8094a1" stroke-width="1.2" fill="#fafbfc" />
+<path d="M99,18.4L114,6.399999999999999L160,4.600000000000001L145,16.6Z" stroke="#8094a1" stroke-width="1" fill="#f0f4f6" />
+<path d="M99,18.4L104,62.4L150,60.6L145,16.6Z" stroke="#8094a1" stroke-width="1.2" fill="#fafbfc" />
+<path d="M145,16.6L160,4.600000000000001L206,2.8000000000000007L191,14.8Z" stroke="#8094a1" stroke-width="1" fill="#f0f4f6" />
+<path d="M145,16.6L150,60.6L196,58.8L191,14.8Z" stroke="#8094a1" stroke-width="1.2" fill="#fafbfc" />
+<path d="M191,14.8L206,2.8000000000000007L252,1L237,13Z" stroke="#8094a1" stroke-width="1" fill="#f0f4f6" />
+<path d="M191,14.8L196,58.8L242,57L237,13Z" stroke="#8094a1" stroke-width="1.2" fill="#fafbfc" />
+<path d="M27,54L73,52.2L119,50.4L165,48.6L211,46.8L257,45" stroke="#8094a1" stroke-width="1" fill="none" stroke-dasharray="4 3"/>
+<path d="M7,22L22,10L27,54L12,66Z" stroke="#8094a1" stroke-width="1.35" fill="none" />
+<circle cx="7" cy="22" r="2.3" fill="#8094a1"/>
+<circle cx="22" cy="10" r="2.3" fill="#8094a1"/>
+<circle cx="27" cy="54" r="2.3" fill="#8094a1"/>
+<circle cx="12" cy="66" r="2.3" fill="#8094a1"/>
+<path d="M53,20.2L68,8.2L73,52.2L58,64.2Z" stroke="#8094a1" stroke-width="1.35" fill="none" />
+<circle cx="53" cy="20.2" r="2.3" fill="#8094a1"/>
+<circle cx="68" cy="8.2" r="2.3" fill="#8094a1"/>
+<circle cx="73" cy="52.2" r="2.3" fill="#8094a1"/>
+<circle cx="58" cy="64.2" r="2.3" fill="#8094a1"/>
+<path d="M99,18.4L114,6.399999999999999L119,50.4L104,62.4Z" stroke="#155781" stroke-width="3" fill="#bcd7e9" />
+<circle cx="99" cy="18.4" r="3.8" fill="#155781"/>
+<circle cx="114" cy="6.399999999999999" r="3.8" fill="#155781"/>
+<circle cx="119" cy="50.4" r="3.8" fill="#155781"/>
+<circle cx="104" cy="62.4" r="3.8" fill="#155781"/>
+<path d="M145,16.6L160,4.600000000000001L165,48.6L150,60.6Z" stroke="#8094a1" stroke-width="1.35" fill="none" />
+<circle cx="145" cy="16.6" r="2.3" fill="#8094a1"/>
+<circle cx="160" cy="4.600000000000001" r="2.3" fill="#8094a1"/>
+<circle cx="165" cy="48.6" r="2.3" fill="#8094a1"/>
+<circle cx="150" cy="60.6" r="2.3" fill="#8094a1"/>
+<path d="M191,14.8L206,2.8000000000000007L211,46.8L196,58.8Z" stroke="#8094a1" stroke-width="1.35" fill="none" />
+<circle cx="191" cy="14.8" r="2.3" fill="#8094a1"/>
+<circle cx="206" cy="2.8000000000000007" r="2.3" fill="#8094a1"/>
+<circle cx="211" cy="46.8" r="2.3" fill="#8094a1"/>
+<circle cx="196" cy="58.8" r="2.3" fill="#8094a1"/>
+<path d="M237,13L252,1L257,45L242,57Z" stroke="#8094a1" stroke-width="1.35" fill="none" />
+<circle cx="237" cy="13" r="2.3" fill="#8094a1"/>
+<circle cx="252" cy="1" r="2.3" fill="#8094a1"/>
+<circle cx="257" cy="45" r="2.3" fill="#8094a1"/>
+<circle cx="242" cy="57" r="2.3" fill="#8094a1"/>
+</g>
+<text x="1022" y="767" font-size="19" fill="#155781" font-weight="700" text-anchor="middle">Repeat starts from one loop.</text>
+<g transform="translate(1265,669)" stroke-linejoin="round">
+<path d="M7,22L22,10L68,8.2L53,20.2Z" stroke="#155781" stroke-width="1" fill="#c4dceb" />
+<path d="M7,22L12,66L58,64.2L53,20.2Z" stroke="#155781" stroke-width="1.2" fill="#d9e9f2" />
+<path d="M53,20.2L68,8.2L114,6.399999999999999L99,18.4Z" stroke="#155781" stroke-width="1" fill="#c4dceb" />
+<path d="M53,20.2L58,64.2L104,62.4L99,18.4Z" stroke="#155781" stroke-width="1.2" fill="#d9e9f2" />
+<path d="M99,18.4L114,6.399999999999999L160,4.600000000000001L145,16.6Z" stroke="#155781" stroke-width="1" fill="#c4dceb" />
+<path d="M99,18.4L104,62.4L150,60.6L145,16.6Z" stroke="#155781" stroke-width="1.2" fill="#d9e9f2" />
+<path d="M145,16.6L160,4.600000000000001L206,2.8000000000000007L191,14.8Z" stroke="#155781" stroke-width="1" fill="#c4dceb" />
+<path d="M145,16.6L150,60.6L196,58.8L191,14.8Z" stroke="#155781" stroke-width="1.2" fill="#d9e9f2" />
+<path d="M191,14.8L206,2.8000000000000007L252,1L237,13Z" stroke="#155781" stroke-width="1" fill="#c4dceb" />
+<path d="M191,14.8L196,58.8L242,57L237,13Z" stroke="#155781" stroke-width="1.2" fill="#d9e9f2" />
+<path d="M27,54L73,52.2L119,50.4L165,48.6L211,46.8L257,45" stroke="#155781" stroke-width="1" fill="none" stroke-dasharray="4 3"/>
+<path d="M7,22L22,10L27,54L12,66Z" stroke="#155781" stroke-width="1.35" fill="none" />
+<circle cx="7" cy="22" r="3.8" fill="#155781"/>
+<circle cx="22" cy="10" r="3.8" fill="#155781"/>
+<circle cx="27" cy="54" r="3.8" fill="#155781"/>
+<circle cx="12" cy="66" r="3.8" fill="#155781"/>
+<path d="M53,20.2L68,8.2L73,52.2L58,64.2Z" stroke="#155781" stroke-width="1.35" fill="none" />
+<circle cx="53" cy="20.2" r="3.8" fill="#155781"/>
+<circle cx="68" cy="8.2" r="3.8" fill="#155781"/>
+<circle cx="73" cy="52.2" r="3.8" fill="#155781"/>
+<circle cx="58" cy="64.2" r="3.8" fill="#155781"/>
+<path d="M99,18.4L114,6.399999999999999L119,50.4L104,62.4Z" stroke="#155781" stroke-width="1.35" fill="none" />
+<circle cx="99" cy="18.4" r="3.8" fill="#155781"/>
+<circle cx="114" cy="6.399999999999999" r="3.8" fill="#155781"/>
+<circle cx="119" cy="50.4" r="3.8" fill="#155781"/>
+<circle cx="104" cy="62.4" r="3.8" fill="#155781"/>
+<path d="M145,16.6L160,4.600000000000001L165,48.6L150,60.6Z" stroke="#155781" stroke-width="1.35" fill="none" />
+<circle cx="145" cy="16.6" r="3.8" fill="#155781"/>
+<circle cx="160" cy="4.600000000000001" r="3.8" fill="#155781"/>
+<circle cx="165" cy="48.6" r="3.8" fill="#155781"/>
+<circle cx="150" cy="60.6" r="3.8" fill="#155781"/>
+<path d="M191,14.8L206,2.8000000000000007L211,46.8L196,58.8Z" stroke="#155781" stroke-width="1.35" fill="none" />
+<circle cx="191" cy="14.8" r="3.8" fill="#155781"/>
+<circle cx="206" cy="2.8000000000000007" r="3.8" fill="#155781"/>
+<circle cx="211" cy="46.8" r="3.8" fill="#155781"/>
+<circle cx="196" cy="58.8" r="3.8" fill="#155781"/>
+<path d="M237,13L252,1L257,45L242,57Z" stroke="#155781" stroke-width="1.35" fill="none" />
+<circle cx="237" cy="13" r="3.8" fill="#155781"/>
+<circle cx="252" cy="1" r="3.8" fill="#155781"/>
+<circle cx="257" cy="45" r="3.8" fill="#155781"/>
+<circle cx="242" cy="57" r="3.8" fill="#155781"/>
+<path d="M99 19l8 25 5 -9 11 0Z" stroke="#ffffff" stroke-width="1.7" fill="#162837" />
+</g>
+<text x="1392" y="767" font-size="19" fill="#155781" font-weight="700" text-anchor="middle">L selects the connected piece.</text>
+<text x="850" y="802" font-size="21" fill="#283e4d">With Select vertices on, hover over one vertex. Press L to select every</text>
+<text x="850" y="831" font-size="21" fill="#283e4d">vertex connected to it by edges. Shift + L deselects that entire piece.</text>
+<text x="850" y="879" font-size="27" fill="#162837" font-weight="700">Attachments</text>
+<path d="M850 892h720" stroke="#155781" stroke-width="1.7" fill="none" />
+<text x="850" y="919" font-size="21" fill="#283e4d">Choose (New), set Attach to and Behavior, then choose a region under</text>
+<text x="850" y="948" font-size="21" fill="#283e4d">Add attachment. One attachment can contain several groups.</text>
+<text x="850" y="990" font-size="21" fill="#162837" font-weight="700">Follow</text>
+<text x="936" y="990" font-size="21" fill="#495e6d">-</text>
+<text x="962" y="990" font-size="21" fill="#283e4d">Transfer the reference mesh’s slider movement.</text>
+<text x="850" y="1021" font-size="21" fill="#162837" font-weight="700">Snap</text>
+<text x="936" y="1021" font-size="21" fill="#495e6d">-</text>
+<text x="962" y="1021" font-size="21" fill="#283e4d">Move vertices to the nearest points on the reference.</text>
+<text x="850" y="1052" font-size="21" fill="#162837" font-weight="700">Rigid</text>
+<text x="936" y="1052" font-size="21" fill="#495e6d">-</text>
+<text x="962" y="1052" font-size="21" fill="#283e4d">Move the attached region as one piece.</text>
+<text x="850" y="1088" font-size="21" fill="#283e4d">With an attachment selected, Remaining groups binds the rest to the</text>
+<text x="850" y="1117" font-size="21" fill="#283e4d">projection surface in a new attachment. Detach group frees one group.</text>
+<text x="850" y="1146" font-size="21" fill="#283e4d">Remove attachment frees all groups in that attachment.</text>
+<path d="M50 1166h1520" stroke="#162837" stroke-width="1.8" fill="none" />
+<rect x="50" y="1192" width="51" height="31" rx="4" fill="#ced9df" stroke="none" stroke-width="1"/>
+<rect x="50" y="1192" width="51" height="29" rx="4" fill="#f5f8fa" stroke="#8a9dab" stroke-width="1.2"/>
+<text x="75.5" y="1213" font-size="18" fill="#162837" font-weight="700" text-anchor="middle">Esc</text>
+<text x="128" y="1199" font-size="20" fill="#283e4d">Press Esc before releasing the left mouse button to cancel a drag. Esc also stops navigation, cancels box mode or turns off Select vertices.</text>
+<text x="128" y="1233" font-size="20" fill="#953821" font-weight="700">Warning</text>
+<text x="224" y="1233" font-size="20" fill="#162837" font-weight="700">In all other cases, Esc closes Shrinkwrap and discards unapplied changes.</text>
+</g></svg>

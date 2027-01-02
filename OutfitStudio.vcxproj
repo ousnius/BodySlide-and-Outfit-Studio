@@ -815,13 +815,18 @@
     <ClInclude Include="src\components\ClippingFixer.h" />
     <ClInclude Include="src\components\MaskOps.h" />
     <ClInclude Include="src\components\MeshAnalysis.h" />
+    <ClInclude Include="src\components\OriginTransform.h" />
     <ClInclude Include="src\render\CursorDepth.h" />
+    <ClInclude Include="src\components\TransferPreset.h" />
     <ClInclude Include="src\components\MeshRefine.h" />
     <ClInclude Include="src\components\PhysicsChains.h" />
     <ClInclude Include="src\components\PhysicsStrands.h" />
     <ClInclude Include="src\components\PoseMath.h" />
     <ClInclude Include="src\components\MeshDeform.h" />
     <ClInclude Include="src\components\PoseFit.h" />
+    <ClInclude Include="src\components\AdaptiveShrinkwrap.h" />
+    <ClInclude Include="src\components\SectionPath.h" />
+    <ClInclude Include="src\components\ShrinkwrapSession.h" />
     <ClInclude Include="src\components\SurfaceFit.h" />
     <ClInclude Include="src\components\TextureConvert.h" />
     <ClInclude Include="src\project\GameImport.h" />
@@ -914,6 +919,7 @@
     <ClInclude Include="src\render\ViewState.h" />
     <ClInclude Include="src\outfitstudio\ToolID.h" />
     <ClInclude Include="src\outfitstudio\ShapeTreeItems.h" />
+    <ClInclude Include="src\outfitstudio\ShrinkwrapInteraction.h" />
     <ClInclude Include="src\outfitstudio\OutfitStudioProjectHost.h" />
     <ClInclude Include="src\outfitstudio\OutfitStudioApp.h" />
     <ClInclude Include="src\outfitstudio\GLPanel.h" />
@@ -925,6 +931,7 @@
     <ClInclude Include="src\ui\PresetSaveDialog.h" />
     <ClInclude Include="src\ui\outfitstudio\ShapeProperties.h" />
     <ClInclude Include="src\ui\outfitstudio\SliderDataDialog.h" />
+    <ClInclude Include="src\ui\outfitstudio\SliderTransferDialog.h" />
     <ClInclude Include="src\ui\outfitstudio\SliderDataImportDialog.h" />
     <ClInclude Include="src\ui\outfitstudio\AddProjectDialog.h" />
     <ClInclude Include="src\mcp\McpArgs.h" />
@@ -1005,6 +1012,9 @@
     <ClCompile Include="src\components\PoseMath.cpp" />
     <ClCompile Include="src\components\MeshDeform.cpp" />
     <ClCompile Include="src\components\PoseFit.cpp" />
+    <ClCompile Include="src\components\AdaptiveShrinkwrap.cpp" />
+    <ClCompile Include="src\components\SectionPath.cpp" />
+    <ClCompile Include="src\components\ShrinkwrapSession.cpp" />
     <ClCompile Include="src\components\SurfaceFit.cpp" />
     <ClCompile Include="src\components\TextureConvert.cpp" />
     <ClCompile Include="src\project\GameImport.cpp" />
@@ -1114,6 +1124,7 @@
     <ClCompile Include="src\outfitstudio\FrameSliders.cpp" />
     <ClCompile Include="src\outfitstudio\FrameSliderFiles.cpp" />
     <ClCompile Include="src\outfitstudio\FrameShapes.cpp" />
+    <ClCompile Include="src\outfitstudio\AdaptiveShrinkwrapDialog.cpp" />
     <ClCompile Include="src\outfitstudio\FrameShapeOps.cpp" />
     <ClCompile Include="src\outfitstudio\SegmentPartitionEditor.cpp" />
     <ClCompile Include="src\outfitstudio\FrameProjectFile.cpp" />
@@ -1130,6 +1141,7 @@
     <ClCompile Include="src\ui\PresetSaveDialog.cpp" />
     <ClCompile Include="src\ui\outfitstudio\ShapeProperties.cpp" />
     <ClCompile Include="src\ui\outfitstudio\SliderDataDialog.cpp" />
+    <ClCompile Include="src\ui\outfitstudio\SliderTransferDialog.cpp" />
     <ClCompile Include="src\ui\outfitstudio\SliderDataImportDialog.cpp" />
     <ClCompile Include="src\ui\outfitstudio\AddProjectDialog.cpp" />
     <ClCompile Include="src\mcp\McpProtocol.cpp" />

@@ -554,8 +554,9 @@ AABBTree::AABBTreeNode::AABBTreeNode(
 			break;
 	}
 
+	// With two tied facets and a one-facet leaf limit, floor midpoint would underflow the left range.
 	if (moreStart == start)
-		moreStart = (end + start) / 2;
+		moreStart = start + std::max(1u, (end - start) / 2);
 
 	P = std::make_unique<AABBTreeNode>(facetIndices, moreStart, end, treeRef, this, depth + 1);
 	N = std::make_unique<AABBTreeNode>(facetIndices, start, moreStart - 1, treeRef, this, depth + 1);
@@ -841,9 +842,10 @@ void AABBTree::AABBTreeNode::Refit() {
 
 AABBTree::AABBTree(Vector3* vertices, Triangle* facets, const uint32_t nFacets, const uint32_t maxDepth, const uint32_t minFacets) {
 	triRef = facets;
+	facetCount = nFacets;
 	vertexRef = vertices;
 	max_depth = maxDepth;
-	min_facets = minFacets;
+	min_facets = std::max(1u, minFacets);
 
 	std::vector<uint32_t> facetIndices(nFacets, 0);
 	for (uint32_t i = 0; i < nFacets; i++)
@@ -851,7 +853,7 @@ AABBTree::AABBTree(Vector3* vertices, Triangle* facets, const uint32_t nFacets, 
 
 	uint32_t start = 0;
 	uint32_t depth = 0;
-	root = std::make_unique<AABBTreeNode>(facetIndices, start, nFacets - 1, this, nullptr, depth);
+	root = std::make_unique<AABBTreeNode>(facetIndices, start, nFacets ? nFacets - 1 : 0, this, nullptr, depth);
 }
 
 uint32_t AABBTree::MinFacets() {
@@ -1033,4 +1035,128 @@ void AABBTree::BuildTriangleDistanceData(const Vector3* vertices,
 	outData.resize(nFacets);
 	for (uint32_t facetIndex = 0; facetIndex < nFacets; facetIndex++)
 		outData[facetIndex] = MakeTriangleDistanceData(vertices, facets[facetIndex]);
+}
+
+std::optional<AABBTree::RayHit> AABBTree::NearestRayHit(const Vector3& origin, const Vector3& direction, const RayOptions& options) const {
+	if (!root || !facetCount || !std::isfinite(options.minDistance) || !std::isfinite(options.maxDistance) || options.minDistance < 0 || options.maxDistance < options.minDistance
+		|| (options.direction != RayDirection::Positive && options.direction != RayDirection::Negative && options.direction != RayDirection::Both)
+		|| (options.side != RaySide::TwoSided && options.side != RaySide::Front && options.side != RaySide::Back))
+		return {};
+	using Vec = std::array<double, 3>;
+	Vec d{};
+	int z = 0;
+	double length2 = 0;
+	for (int k = 0; k < 3; k++) {
+		if (!std::isfinite(origin[k]) || !std::isfinite(direction[k]))
+			return {};
+		d[k] = direction[k];
+		length2 += d[k] * d[k];
+		if (std::abs(d[k]) > std::abs(d[z]))
+			z = k;
+	}
+	if (length2 == 0)
+		return {};
+	const double length = std::sqrt(length2);
+	const int x = (z + 1) % 3, y = (z + 2) % 3;
+	std::optional<RayHit> best;
+	double limit = options.maxDistance;
+	for (int sign : {1, -1}) {
+		if ((sign == 1 && options.direction == RayDirection::Negative) || (sign == -1 && options.direction == RayDirection::Positive))
+			continue;
+		auto test = [&](uint32_t facet) {
+			const Triangle& tri = triRef[facet];
+			Vec u{}, v{}, a{}, b{}, c{};
+			// Project along the dominant axis without dividing by a small component.
+			// Shared edges use the same two projected endpoints in either winding.
+			for (int i = 0; i < 3; i++) {
+				const auto& p = vertexRef[tri[i]];
+				a[i] = double(vertexRef[tri.p1][i]) - origin[i];
+				b[i] = double(vertexRef[tri.p2][i]) - vertexRef[tri.p1][i];
+				c[i] = double(vertexRef[tri.p3][i]) - vertexRef[tri.p1][i];
+				u[i] = (double(p[x]) - origin[x]) * d[z] - (double(p[z]) - origin[z]) * d[x];
+				v[i] = (double(p[y]) - origin[y]) * d[z] - (double(p[z]) - origin[z]) * d[y];
+			}
+			Vec w{};
+			Vec n{};
+			for (int i = 0; i < 3; i++) {
+				int j = (i + 1) % 3, k = (i + 2) % 3;
+				// Round both products before subtraction. A fused multiply-subtract
+				// can give equal products a nonzero edge weight on a shared edge.
+				const volatile double left = u[j] * v[k];
+				const volatile double right = u[k] * v[j];
+				w[i] = left - right;
+				n[i] = b[j] * c[k] - b[k] * c[j];
+			}
+			if ((w[0] < 0 || w[1] < 0 || w[2] < 0) && (w[0] > 0 || w[1] > 0 || w[2] > 0))
+				return;
+			const double sum = w[0] + w[1] + w[2];
+			auto dot = [&](const Vec& p) { return p[0] * n[0] + p[1] * n[1] + p[2] * n[2]; };
+			const double denom = sign * dot(d);
+			if (!std::isfinite(sum) || sum == 0 || denom == 0 || (options.side == RaySide::Front && denom >= 0) || (options.side == RaySide::Back && denom <= 0))
+				return;
+			const double t = dot(a) / denom;
+			const double distance = t * length;
+			if (!std::isfinite(distance) || distance < options.minDistance || distance > limit)
+				return;
+			if (best && distance == limit && (sign < best->sign || (sign == best->sign && facet >= best->facet)))
+				return;
+			const double norm = std::sqrt(dot(n));
+			RayHit hit{facet, sign, distance, {}, {}, {}};
+			for (int i = 0; i < 3; i++) {
+				hit.bary[i] = w[i] / sum;
+				hit.normal[i] = static_cast<float>(n[i] / norm);
+				hit.point[i] = static_cast<float>(origin[i] + sign * t * d[i]);
+			}
+			best = hit;
+			limit = distance;
+		};
+		// Round slab bounds outwards, never widen the actual triangle interval.
+		auto entry = [&](const AABBTreeNode* node) {
+			const double miss = std::numeric_limits<double>::infinity();
+			if (!node)
+				return miss;
+			double lo = options.minDistance, hi = limit;
+			for (int i = 0; i < 3; i++) {
+				double a = double(node->mBB.min[i]) - origin[i], b = double(node->mBB.max[i]) - origin[i];
+				if (d[i] == 0) {
+					if (a > 0 || b < 0)
+						return miss;
+					continue;
+				}
+				a = a / (sign * d[i]) * length;
+				b = b / (sign * d[i]) * length;
+				if (a > b)
+					std::swap(a, b);
+				lo = std::max(lo, std::nextafter(a, -miss));
+				hi = std::min(hi, std::nextafter(b, miss));
+				if (lo > hi)
+					return miss;
+			}
+			return lo;
+		};
+		auto visit = [&](auto&& self, const AABBTreeNode& node) -> void {
+			for (uint32_t i = 0; i < node.nFacets; i++)
+				test(node.mIFacets[i]);
+			if (node.nFacets)
+				return;
+			auto first = node.P.get(), second = node.N.get();
+			double nearT = entry(first), farT = entry(second);
+			if (nearT > farT) {
+				std::swap(first, second);
+				std::swap(nearT, farT);
+			}
+			if (nearT <= limit)
+				self(self, *first);
+			if (farT <= limit)
+				self(self, *second);
+		};
+		// The existing constructor leaves the root unpopulated below MinFacets.
+		if (facetCount < min_facets) {
+			for (uint32_t i = 0; i < facetCount; i++)
+				test(i);
+		}
+		else if (entry(root.get()) <= limit)
+			visit(visit, *root);
+	}
+	return best;
 }

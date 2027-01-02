@@ -584,6 +584,18 @@
     <ClCompile Include="tests\ProjectPackerTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\AABBTreeRayTest.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\ShrinkwrapSessionTest.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\DeformationTest.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\AdaptiveShrinkwrapTest.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\SurfaceFitTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
@@ -599,11 +611,26 @@
     <ClCompile Include="src\components\ClippingFixer.cpp">
       <Filter>Components</Filter>
     </ClCompile>
+    <ClCompile Include="src\components\AdaptiveShrinkwrap.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\components\ShrinkwrapSession.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
+    <ClCompile Include="src\components\SectionPath.cpp">
+      <Filter>Components</Filter>
+    </ClCompile>
     <ClCompile Include="src\components\MeshAnalysis.cpp">
       <Filter>Components</Filter>
     </ClCompile>
+    <ClInclude Include="src\components\OriginTransform.h">
+      <Filter>Components</Filter>
+    </ClInclude>
     <ClInclude Include="src\render\CursorDepth.h">
       <Filter>Rendering</Filter>
+    </ClInclude>
+    <ClInclude Include="src\components\TransferPreset.h">
+      <Filter>Components</Filter>
     </ClInclude>
     <ClCompile Include="src\components\MeshRefine.cpp">
       <Filter>Components</Filter>

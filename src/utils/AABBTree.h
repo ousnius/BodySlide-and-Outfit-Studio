@@ -2,8 +2,11 @@
 
 #include "Object3d.hpp"
 
+#include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 struct IntersectResult;
@@ -41,17 +44,39 @@ struct AABB {
 };
 
 class AABBTree {
+	uint32_t facetCount = 0;
 	uint32_t max_depth = 100;
 	uint32_t min_facets = 2;
 	nifly::Vector3* vertexRef = nullptr;
 	nifly::Triangle* triRef = nullptr;
 
 public:
+	enum class RayDirection { Positive, Negative, Both };
+	enum class RaySide { TwoSided, Front, Back };
+	struct RayOptions {
+		RayDirection direction = RayDirection::Positive;
+		RaySide side = RaySide::TwoSided;
+		double minDistance = 0;
+		double maxDistance = std::numeric_limits<double>::max();
+	};
+	struct RayHit {
+		uint32_t facet;
+		int sign;
+		double distance;
+		nifly::Vector3 point;
+		nifly::Vector3 normal;
+		std::array<double, 3> bary;
+	};
+	// Inclusive distances in tree space. Front faces oppose the signed cast.
+	// Equal travel prefers positive, then lower input facet index.
+	std::optional<RayHit> NearestRayHit(const nifly::Vector3& origin, const nifly::Vector3& direction, const RayOptions& options) const;
+
 	bool bFlag = false;
 	uint32_t depthCounter = 0;
 	uint32_t sentinel = 0;
 
 	class AABBTreeNode {
+		friend class AABBTree;
 		std::unique_ptr<AABBTreeNode> N;
 		std::unique_ptr<AABBTreeNode> P;
 		AABBTreeNode* parent = nullptr;
